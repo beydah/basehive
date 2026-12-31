@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+    groups: { go: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /tests
+    schedule: { interval: weekly }
+    groups: { tests: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directories: [/, /db]
+    schedule: { interval: weekly }
+    ignore: # a new major version of Postgres cannot read the data of the old one
+      - { dependency-name: postgres, update-types: ["version-update:semver-major"] }
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }

@@ -1,0 +1,12 @@
+# Builds both images from this folder instead of pulling them.
+services:
+  basehive:
+    image: basehive:local
+    build:
+      context: .
+      args:
+        VERSION: ${BASEHIVE_VERSION:-dev}
+  basehive-db:
+    image: basehive-db:local
+    build:
+      context: ./db

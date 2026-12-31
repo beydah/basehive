@@ -1,0 +1,9 @@
+.git
+.github
+.env*
+node_modules
+tests
+docs
+demo
+*.md
+!THIRD_PARTY_LICENSES.md

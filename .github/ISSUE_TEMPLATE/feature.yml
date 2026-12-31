@@ -1,0 +1,25 @@
+name: Feature
+description: Something is missing
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The task you are trying to solve, not only the solution you have in mind
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you solve it today?
+  - type: checkboxes
+    id: supabase
+    attributes:
+      label: Compatibility
+      options:
+        - label: The Supabase client libraries expect this and it does not work here

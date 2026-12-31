@@ -1,0 +1,101 @@
+# Configuration
+
+Settings of the server are lines in `.env`, next to `docker-compose.yml`. After a change run `docker compose up -d`; it restarts what is affected. Everything that belongs to one project (sign-in, limits, access) is set in the panel.
+
+A number that cannot be read is ignored and the default applies.
+
+## Required
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BASEHIVE_SECRET` | none | The master secret, at least 32 characters. Create it with `openssl rand -hex 32`. Both containers need the same value. See [what it protects](backups.md#what-basehive_secret-protects). |
+| `BASEHIVE_ROOT_USER` | `admin` in `.env.example` | User name of the root administrator, at least 3 characters. |
+| `BASEHIVE_ROOT_PASSWORD` | none | Password of the root administrator, at least 12 characters. |
+| `BASEHIVE_URL` | `http://localhost:8000` in `.env.example` | The address people and apps use, without a trailing slash. Links in emails and the callback addresses for Google and GitHub are built from it. |
+
+## Address and HTTPS
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BASEHIVE_PORT` | `127.0.0.1:8000` | Address and port on this machine. `8000` alone listens on every network interface; only do that behind a firewall. |
+| `COMPOSE_PROFILES` | empty | `https` also starts Caddy, which gets and renews certificates by itself. |
+| `BASEHIVE_DOMAIN` | `localhost` | The domain Caddy serves. `BASEHIVE_URL` must be `https://` plus this domain. |
+
+## Version and memory
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BASEHIVE_VERSION` | `latest` | Version of both images, for example `0.1.0`. |
+| `BASEHIVE_APP_MEMORY` | `640m` | Memory limit of the app container. The Go runtime aims for `GOMEMLIMIT` (400 MiB); raise both together. |
+| `BASEHIVE_DB_MEMORY` | `1920m` | Memory limit of the database container. Postgres reserves 384 MB of it as a shared cache. |
+
+## Projects and limits
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BASEHIVE_MAX_PROJECTS` | `10` | Most projects on this server. Copies of projects are counted separately, with the same limit. Projects in the trash do not count. |
+| `BASEHIVE_IDLE_MINUTES` | `10` | A project without requests goes to sleep after this many minutes: it closes its database connections and wakes up on the next request. |
+| `BASEHIVE_TRASH_DAYS` | `7` | Days a deleted project stays in the trash before it is removed for good. |
+| `BASEHIVE_MAX_ROWS` | `1000` | Most rows one request of the data API returns. A project can have its own value, up to 10,000. |
+| `BASEHIVE_MAX_BODY_MB` | `10` | Largest request body of the data API. |
+| `BASEHIVE_MAX_UPLOAD_MB` | `50` | Largest file. A project can set a lower value. |
+
+## Backups and time
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BASEHIVE_TZ` | `UTC` | Time zone of the nightly backup and of new scheduled jobs, for example `Europe/Berlin`. |
+| `BASEHIVE_BACKUP_HOUR` | `3` | Hour of the nightly backup, 0 to 23. It starts 15 minutes past the hour. |
+| `BASEHIVE_BACKUP_KEEP` | `7` | Nightly backups to keep for each project, plus one per week for about four weeks before that. |
+
+Copies in an S3 bucket are set up in the panel: [backups.md](backups.md#copies-outside-the-server).
+
+## Access
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BASEHIVE_ACCESS_DEFAULT` | empty | Who may connect until somebody saves access settings in the panel. Empty or `all`: anybody. `internal`: only requests from inside the server. Anything else: a list of IP addresses and ranges, separated by commas. |
+| `BASEHIVE_ACCESS_RESET` | empty | `1` ignores the saved access settings and lets everybody connect. See [Locked out](#locked-out). |
+| `BASEHIVE_IMPORT_HOSTS` | `.supabase.co,.supabase.com` | Hosts the panel may [import](import.md) databases from. A leading dot allows all names below it. |
+| `BASEHIVE_ALLOW_PRIVATE_HOSTS` | empty | `1` lets webhooks and email servers use addresses in private networks. Without it they are refused, so that nobody with access to a project can reach other machines next to the server. Turn it on only if you trust everybody who may edit projects. |
+
+### Who can connect
+
+The **Server** page has two access settings: one for the panel, the management API and MCP, and one for the API that apps use. A project can replace the second one with its own setting.
+
+| Setting | Who gets in |
+| --- | --- |
+| Anywhere | everybody; the panel still asks for a password and pauses after 5 wrong attempts from one address |
+| Allowed IPs | the addresses and ranges in the list |
+| Internal only | requests from the same Docker network or the server itself |
+| Tunnel | requests through the Cloudflare tunnel |
+
+How a request is judged:
+
+- It comes from a private address and has no proxy headers: it counts as internal and passes every setting.
+- It comes from a private address with proxy headers: the last address in `X-Forwarded-For` counts.
+- It comes from a public address: that address counts, whatever the headers say.
+
+So allow lists need a proxy, or a direct connection that keeps the address of the visitor. Some Docker setups (Docker Desktop, rootless Docker, IPv6 without an IPv6 network) replace it with a private one, and then **every visitor of a published port counts as internal**. Keep `BASEHIVE_PORT` on `127.0.0.1` and let the built-in HTTPS, your proxy or the tunnel face the internet.
+
+`/health` always answers, for monitoring.
+
+### Locked out
+
+If your address changed and the panel refuses you, one of these helps:
+
+- Open an SSH tunnel: `ssh -L 8000:localhost:8000 user@server`, then http://localhost:8000. A request from the server itself always passes.
+- Add `BASEHIVE_ACCESS_RESET=1` to `.env`, run `docker compose up -d`, correct the settings in the panel, remove the line and run `docker compose up -d` again. Until then everybody can connect.
+
+## Inside the container
+
+These have fixed values in `docker-compose.yml` and in the image. You only need them if you run the binary without Docker.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BASEHIVE_DB_HOST` | `basehive-db` | Host of the database. It must be the `basehive-db` image: roles and templates are created there. |
+| `BASEHIVE_DB_PORT` | `5432` | Port of the database. |
+| `BASEHIVE_DATA_DIR` | `/data` | Folder for files and backups. |
+| `BASEHIVE_LISTEN` | `:8000` | Address the server listens on. The health check of the image expects port 8000. |
+
+Variables for tests and development are in [development.md](development.md#environment-variables).

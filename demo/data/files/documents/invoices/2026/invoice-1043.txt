@@ -1,0 +1,10 @@
+INVOICE 1043
+Demo shop, 1 Example Street
+
+Item                        Qty    Total
+Monstera                      1    34.90
+Terracotta pot 14 cm          2    11.80
+                           ------------
+Total                              46.70
+
+Paid by card. Thank you!

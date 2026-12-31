@@ -1,0 +1,80 @@
+// Two-step sign-in to the panel. Uses a team member, never the root account that the other tests sign in with.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { admin, BASE, suffix, sleep } from "./helpers.mjs";
+
+const email = `two-step-${suffix}@example.test`,
+  password = "a long password " + suffix;
+let id;
+const totp = (secret, at = Date.now()) => {
+  const bits = [...secret]
+    .map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0"))
+    .join("");
+  const key = Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2))),
+    step = Buffer.alloc(8);
+  step.writeBigInt64BE(BigInt(Math.floor(at / 30000)));
+  const h = createHmac("sha1", key).update(step).digest(),
+    o = h[19] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0");
+};
+const post = (path, body, headers = {}) =>
+  fetch(`${BASE}/admin/v1${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+const login = async (x = {}) => {
+  const r = await post("/login", { user: email, password, token: true, ...x });
+  return { status: r.status, ...(await r.json()) };
+};
+
+before(async () => {
+  const m = await admin("/members", { method: "POST", body: { email, name: "Two Step", projects: {} } });
+  id = m.id ?? (await admin("/members")).find((x) => x.email === email).id;
+  const token = new URL(m.invite_url).hash.split("/").at(-1);
+  assert.equal((await post("/invite", { token, password })).status, 200);
+});
+after(() => admin(`/members/${id}`, { method: "DELETE" }).catch(() => {}));
+
+test("turn on, sign in with a code, a code works once, recovery code, turn off", async () => {
+  const first = await login();
+  assert.equal(first.status, 200);
+  const call = (path, body, method = "POST") => admin(path, { method, body, token: first.token });
+  assert.equal((await call("/me", undefined, "GET")).second_factor, false);
+  await assert.rejects(call("/me/second-factor", { password: "wrong" }), (e) => e.status === 403);
+  const { secret, uri } = await call("/me/second-factor", { password });
+  assert.match(uri, /^otpauth:\/\/totp\/BaseHive/);
+  assert.equal((await login()).status, 200, "not active before it is confirmed");
+  await assert.rejects(call("/me/second-factor/confirm", { code: "000000" }), (e) => e.status === 400);
+  const other = await login();
+  const { recovery_codes: codes } = await call("/me/second-factor/confirm", { code: totp(secret) });
+  assert.equal(codes.length, 10);
+  await assert.rejects(admin("/me", { token: other.token }), (e) => e.status === 401, "older sessions end");
+
+  assert.equal((await login()).code, "second_factor_required");
+  assert.equal((await login({ password: "wrong", code: totp(secret) })).code, "invalid_login");
+  assert.equal((await login({ code: totp(secret) })).code, "second_factor_wrong", "the code used to confirm is spent");
+  await sleep(30100 - (Date.now() % 30000));
+  const code = totp(secret);
+  assert.equal((await login({ code: code.slice(0, 3) + " " + code.slice(3) })).status, 200);
+  assert.equal((await login({ code })).code, "second_factor_wrong", "and works once");
+  assert.equal((await login({ code: codes[0] })).status, 200);
+  assert.equal((await login({ code: codes[0] })).code, "second_factor_wrong", "a recovery code works once too");
+  assert.equal((await call("/me", undefined, "GET")).second_factor, true);
+  await assert.rejects(call("/me/second-factor", { password, code: "111111" }, "DELETE"), (e) => e.status === 400);
+  await call("/me/second-factor", { password, code: codes[1] }, "DELETE");
+  assert.equal((await login()).status, 200);
+});
+
+test("an administrator can turn it off for a member; agents have no second step", async () => {
+  const { token } = await login();
+  const { secret } = await admin("/me/second-factor", { method: "POST", token, body: { password } });
+  await admin("/me/second-factor/confirm", { method: "POST", token, body: { code: totp(secret) } });
+  assert.equal((await login()).code, "second_factor_required");
+  await admin(`/members/${id}/second-factor`, { method: "DELETE" });
+  assert.equal((await login()).status, 200);
+  const agent = (
+    await admin("/agents", { method: "POST", body: { name: "2fa " + suffix, scopes: ["read"], expires_in_days: 1 } })
+  ).key;
+  await assert.rejects(
+    admin("/me/second-factor", { method: "POST", token: agent, body: { password } }),
+    (e) => e.status === 403,
+  );
+});

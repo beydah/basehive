@@ -1,0 +1,184 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # release.yml runs the same checks
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: gofmt
+        run: |
+          files=$(gofmt -l cmd internal)
+          [ -z "$files" ] || { echo "Not formatted with gofmt:"; echo "$files"; exit 1; }
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  panel:
+    name: Panel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+      - name: Formatting
+        run: npx --yes prettier@3.10.3 --check internal/app/panel/index.html "internal/app/panel/assets/*.{js,css}" "tests/*.{js,mjs}" "demo/*.{js,mjs}"
+      - name: Mistakes
+        run: npx --yes eslint@10.17.0 -c tests/eslint.config.mjs internal/app/panel/assets tests demo/*.js demo/*.mjs
+      - run: npm ci --ignore-scripts
+        working-directory: tests
+      - name: Texts and modules
+        run: node --test texts.test.mjs panel.test.mjs
+        working-directory: tests
+
+  integration:
+    name: Integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: basehive
+      COMPOSE_FILE: docker-compose.yml:compose.build.yml:tests/compose.test.yml
+      BASEHIVE_S3_INNER_URL: http://basehive-s3:9000
+      BASEHIVE_SOURCE: postgresql://postgres:import-test-password@basehive-source:5432/postgres?sslmode=disable
+      BASEHIVE_PGRST_URL: http://localhost:8094
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: tests
+      - name: Settings
+        run: |
+          umask 077
+          {
+            echo "BASEHIVE_SECRET=$(openssl rand -hex 32)"
+            echo "BASEHIVE_ROOT_USER=admin"
+            echo "BASEHIVE_ROOT_PASSWORD=$(openssl rand -hex 16)"
+            echo "BASEHIVE_URL=http://localhost:8097"
+          } >.env
+      - name: Build both images
+        run: docker compose build
+      - name: Start
+        run: |
+          docker compose up -d --no-build --wait --wait-timeout 180
+          docker compose cp internal/app/panel basehive:/
+      - name: Test project
+        run: node --input-type=module -e 'await import("./helpers.mjs")'
+        working-directory: tests
+      - name: S3 server, import source and PostgREST
+        run: |
+          docker run -d --name basehive-s3 --network basehive_default \
+            -e ROOT_ACCESS_KEY=test-access-key -e ROOT_SECRET_KEY=test-secret-key --entrypoint sh versity/versitygw:v1.12.0 \
+            -c 'mkdir -p /data/basehive-test && exec versitygw --port :9000 posix --sidecar /tmp /data'
+          docker run -d --name basehive-source --network basehive_default --no-healthcheck \
+            -e POSTGRES_PASSWORD=import-test-password -v "$PWD/tests/source.sql:/docker-entrypoint-initdb.d/source.sql:ro" \
+            --entrypoint docker-entrypoint.sh basehive-db:local postgres
+          database=$(docker compose exec -T basehive-db gosu postgres psql -XAt -c "select datname from pg_database where datname ~ '^p_main_'")
+          docker compose exec -T basehive-db gosu postgres psql -Xq \
+            -c "create role p_postgrest_api login noinherit password 'postgrest'" \
+            -c "grant service_role to p_postgrest_api" -c "grant connect on database $database to p_postgrest_api"
+          docker run -d --name basehive-postgrest --network basehive_default -p 127.0.0.1:8094:3000 \
+            -e PGRST_DB_URI="postgres://p_postgrest_api:postgrest@basehive-db:5432/$database" \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=service_role -e PGRST_DB_EXTRA_SEARCH_PATH=public,extensions \
+            -e PGRST_DB_MAX_ROWS=1000 postgrest/postgrest:v14.15
+          # The import source is ready when it listens on the network, not only on the socket of its first setup
+          timeout 60 sh -c 'until docker exec basehive-source pg_isready -q -h 127.0.0.1; do sleep 1; done'
+          timeout 60 sh -c 'until curl -fsS -o /dev/null http://localhost:8094/; do sleep 1; done'
+      - name: Tests
+        run: npm test -- --test-concurrency=1
+        working-directory: tests
+      - name: Second start with existing data
+        run: |
+          docker rm -f basehive-s3 basehive-source basehive-postgrest
+          docker compose down
+          docker compose up -d --no-build --wait --wait-timeout 180
+          curl -fsS http://localhost:8097/health
+          curl -fsS http://localhost:8097/p/main/auth/v1/health
+      - name: Logs
+        if: failure()
+        run: docker compose logs --tail 200
+
+  installer:
+    name: Installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BASEHIVE_SOURCE_DIR: ${{ github.workspace }}
+      DIR: ${{ github.workspace }}/../installed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck -S warning install.sh
+      - name: Build the images under their published names
+        run: |
+          docker build -q -t ghcr.io/beydah/basehive:0.0.0-ci --build-arg VERSION=0.0.0-ci .
+          docker build -q -t ghcr.io/beydah/basehive-db:0.0.0-ci db
+      - name: Install
+        run: |
+          sh install.sh --dir "$DIR" --port 8123 --version 0.0.0-ci
+          curl -fsS http://localhost:8123/health | grep '"version":"0.0.0-ci"'
+          [ "$(stat -c %a "$DIR/.env")" = 600 ]
+      - name: Run it again, piped
+        run: |
+          before=$(sha256sum "$DIR/.env")
+          sh -s -- --dir "$DIR" --port 9999 <install.sh
+          [ "$before" = "$(sha256sum "$DIR/.env")" ]
+          curl -fsS http://localhost:8123/health
+      - name: Refuses to create new secrets for old data
+        run: |
+          if sh install.sh --dir "$DIR-other" --no-start; then exit 1; fi
+
+  secrets:
+    name: Secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks
+        env:
+          # Placeholders such as bh_publishable_... in examples are not keys
+          GITLEAKS_CONFIG_TOML: |
+            [extend]
+            useDefault = true
+            [[allowlists]]
+            regexes = ['''bh_[a-z]+_\.\.\.''']
+        run: |
+          docker run --rm -e GITLEAKS_CONFIG_TOML -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --redact --no-banner --verbose

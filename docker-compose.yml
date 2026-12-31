@@ -1,0 +1,65 @@
+# BaseHive with the published images. To build from source instead:
+#   docker compose -f docker-compose.yml -f compose.build.yml up -d --build
+# The database port is not published anywhere on purpose.
+name: basehive
+
+services:
+  basehive:
+    image: ghcr.io/beydah/basehive:${BASEHIVE_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      basehive-db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      BASEHIVE_SECRET: ${BASEHIVE_SECRET:?run install.sh or fill in .env}
+      BASEHIVE_ROOT_USER: ${BASEHIVE_ROOT_USER:?missing in .env}
+      BASEHIVE_ROOT_PASSWORD: ${BASEHIVE_ROOT_PASSWORD:?missing in .env}
+      BASEHIVE_URL: ${BASEHIVE_URL:?missing in .env}
+      BASEHIVE_DB_HOST: basehive-db
+    ports:
+      - "${BASEHIVE_PORT:-127.0.0.1:8000}:8000"
+    volumes:
+      - data:/data
+    mem_limit: ${BASEHIVE_APP_MEMORY:-640m}
+    memswap_limit: ${BASEHIVE_APP_MEMORY:-640m}
+    pids_limit: 200
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: &log
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  basehive-db:
+    image: ghcr.io/beydah/basehive-db:${BASEHIVE_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      BASEHIVE_SECRET: ${BASEHIVE_SECRET:?run install.sh or fill in .env}
+    volumes:
+      - pg:/var/lib/postgresql/data
+    shm_size: 256m
+    mem_limit: ${BASEHIVE_DB_MEMORY:-1920m}
+    pids_limit: 300
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s
+    logging: *log
+
+  # HTTPS with automatic certificates: set COMPOSE_PROFILES=https and BASEHIVE_DOMAIN in .env
+  caddy:
+    image: caddy:2.11-alpine
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${BASEHIVE_DOMAIN:-localhost} --to basehive:8000
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - caddy:/data
+    mem_limit: 128m
+    logging: *log
+
+volumes:
+  pg:
+  data:
+  caddy:

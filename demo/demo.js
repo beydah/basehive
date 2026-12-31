@@ -44,7 +44,8 @@ const TEXTS = {
     failed: "The demo data could not be loaded. Check your connection and reload the page.",
   },
   tr: {
-    about: "BaseHive, kendi sunucunda çalışan Postgres tabanlı bir arka uçtur. Bu demo örnek verilerle çalışır; hiçbir şey kaydedilmez.",
+    about:
+      "BaseHive, kendi sunucunda çalışan Postgres tabanlı bir arka uçtur. Bu demo örnek verilerle çalışır; hiçbir şey kaydedilmez.",
     link: "GitHub'da BaseHive",
     close: "Kapat",
     write:

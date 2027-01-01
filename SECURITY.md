@@ -17,7 +17,7 @@ BaseHive is a beta. Its security has been tested by its author and by automated 
 **Between projects**
 
 - Every project has its own database and four Postgres login roles that can only connect to that database.
-- SQL and functions of a project run with the rights of the project only. The system role, which owns users, keys and the memory of agents, uses built-in functions alone; [a test](tests/boundary.test.mjs) tries the known ways around that.
+- SQL and functions of a project run with the rights of the project only. The system role, which owns users, keys and the memory of agents, uses built-in functions alone and never queries a table of the project, not even to count its rows; [a test](tests/boundary.test.mjs) tries the known ways around that.
 - Every project has its own signing key and API keys. A key or session of one project does not work in another.
 
 **Between the people of an app**

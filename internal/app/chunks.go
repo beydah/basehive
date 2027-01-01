@@ -11,7 +11,8 @@ import (
 const (
 	chunkTarget  = 800  // characters: about 200 tokens, one thought
 	chunkMax     = 3000 // a code block or table may be this long
-	chunkOverlap = 120  // of the end of a part that is repeated in the next one of the same section
+	chunkHeading = 300
+	chunkOverlap = 120 // of the end of a part that is repeated in the next one of the same section
 )
 
 type chunk struct{ Heading, Content string }
@@ -24,6 +25,7 @@ var (
 
 func chunkText(title, text string) (out []chunk) {
 	text = strings.ToValidUTF8(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\x00", ""), "")
+	title = clipText(title, chunkHeading)
 	path := []string{}
 	heading := func() string {
 		h := []string{}
@@ -32,7 +34,7 @@ func chunkText(title, text string) (out []chunk) {
 				h = append(h, x)
 			}
 		}
-		return clipText(strings.Join(h, " > "), 300)
+		return clipText(strings.Join(h, " > "), chunkHeading)
 	}
 	var part []string // blocks of the part that is being filled
 	size := 0
@@ -99,7 +101,7 @@ func chunkText(title, text string) (out []chunk) {
 			for len(path) < level-1 { // a skipped level
 				path = append(path, "")
 			}
-			path = append(path, m[2])
+			path = append(path, clipText(m[2], chunkHeading))
 		case strings.TrimSpace(line) == "":
 			end(table)
 		default:
@@ -115,7 +117,7 @@ func chunkText(title, text string) (out []chunk) {
 func splitLines(s string) (out []string) {
 	lines := strings.Split(s, "\n")
 	var head []string
-	if len(lines) > 2 && mdRule.MatchString(lines[1]) {
+	if len(lines) > 2 && mdRule.MatchString(lines[1]) && len(lines[0])+len(lines[1]) < chunkTarget { // a longer one would fill every piece
 		head, lines = lines[:2], lines[2:]
 	}
 	cur, n := append([]string{}, head...), 0

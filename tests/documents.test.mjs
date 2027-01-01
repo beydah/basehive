@@ -117,7 +117,7 @@ test("another model embeds everything again, turning off and on does not", async
 });
 
 test("a table that refuses its vectors holds up neither the others nor the search", async () => {
-  await sql(`create table small (id int primary key, name text, v extensions.vector(3)); insert into small values (1, 'a parcel');
+  await sql(`create table small (id int primary key, name text, v extensions.vector(64)); insert into small values (1, 'a parcel');
     create table picky (id int primary key, name text, v extensions.vector(768), check (v is null or name <> 'no'));
     insert into picky values (1, 'yes'), (2, 'no'), (3, 'yes as well');`);
   for (const table of ["small", "picky"]) await post("/ai/tables", { table, columns: ["name"], target: "v" });
@@ -128,6 +128,18 @@ test("a table that refuses its vectors holds up neither the others nor the searc
     of = (name) => s.tables.find((x) => x.table === name);
   assert.equal(s.status.error, "", "the provider is fine");
   assert.deepEqual([of("small").failed, of("picky").done], [1, 2]);
+  // With the number of dimensions corrected the table that did not fit is filled without anybody pressing a button
+  const full = Number((await sql("select count(*) from notes where concat(title, body) <> ''"))[0][0]);
+  for (const [dimensions, fits, done] of [
+    [64, "small", 1],
+    [768, "notes", full],
+  ]) {
+    await call("/ai", "PUT", { ...provider.settings, dimensions });
+    await until(async () => {
+      const x = (await get("/ai")).tables.find((x) => x.table === fits);
+      return x.waiting + x.failed === 0 && x.done === done;
+    }, 20000);
+  }
   for (const table of ["small", "picky"]) await call(`/ai/tables/${of(table).id}`, "DELETE");
   await sql("drop table small, picky");
 });

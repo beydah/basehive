@@ -65,6 +65,20 @@ func TestChunksFast(t *testing.T) {
 			t.Errorf("%q: %d parts in %s", s, n, d)
 		}
 	}
+	// What is repeated in every part must be short: otherwise a small document grows to gigabytes
+	long := strings.Repeat("x", 1<<20)
+	for name, s := range map[string]string{
+		"head of a table": "|" + long + "|\n|---|\n" + strings.Repeat("| "+strings.Repeat("y", 800)+" |\n", 1250),
+		"heading":         "# " + long + "\n\n" + strings.Repeat("## a\n\nb\n\n", 90000),
+	} {
+		start, size := time.Now(), 0
+		for _, c := range chunkText(long, s) {
+			size += len(c.Heading) + len(c.Content)
+		}
+		if d := time.Since(start); d > 3*time.Second || size > 64<<20 {
+			t.Errorf("%s: %d bytes from %d in %s", name, size, len(s), d)
+		}
+	}
 }
 
 func TestSimilar(t *testing.T) {

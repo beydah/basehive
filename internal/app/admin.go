@@ -436,7 +436,7 @@ func (s *Server) rowsJSON(ctx context.Context, q string, args ...any) (json.RawM
 }
 
 func (s *Server) overview(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
-	var db json.RawMessage
+	var db map[string]any
 	s.freshStats(ctx)
 	err := s.db.Sys.QueryRow(ctx, `select json_build_object('version', current_setting('server_version'), 'bytes', pg_database_size(current_database()),
 		'connections', (select count(*) from pg_stat_activity where datname = current_database()),
@@ -445,12 +445,19 @@ func (s *Server) overview(ctx context.Context, p *principal, r *http.Request, w 
 		'functions', (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and not exists (select 1 from pg_depend d where d.objid = p.oid and d.classid = 'pg_proc'::regclass and d.deptype = 'e')),
 		'rows', (select coalesce(sum(coalesce(nullif(pg_stat_get_live_tuples(c.oid), 0), greatest(c.reltuples, 0)::bigint)), 0) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'),
 		'users', (select count(*) from auth.users), 'sessions', (select count(*) from auth.sessions where revoked_at is null),
-		'buckets', (select count(*) from storage.buckets), 'objects', (select count(*) from storage.objects), 'object_bytes', (select coalesce(sum((metadata ->> 'size')::bigint), 0) from storage.objects),
 		'keys', (select count(*) from basehive.api_keys where revoked_at is null), 'jobs', (select count(*) from cron.job where active), 'webhooks', (select count(*) from basehive.webhooks where active),
 		'last_migration', (select json_build_object('name', name, 'at', applied_at) from basehive.migrations order by applied_at desc limit 1))`).Scan(&db)
 	if err != nil {
 		return nil, err
 	}
+	var buckets, objects, size int64
+	err = s.db.as(ctx, serviceIdentity, func(tx pgx.Tx) error { // tables of the project: not with the system role
+		return tx.QueryRow(ctx, "select (select count(*) from storage.buckets), count(*), coalesce(sum((metadata ->> 'size')::bigint), 0) from storage.objects").Scan(&buckets, &objects, &size)
+	})
+	if err != nil {
+		return nil, err
+	}
+	db["buckets"], db["objects"], db["object_bytes"] = buckets, objects, size
 	last, err := s.hub.rowsJSON(ctx, "select id, status, finished_at as at, bytes from backups where project_id = $1 order by started_at desc limit 1", s.project().ID)
 	if err != nil {
 		return nil, err

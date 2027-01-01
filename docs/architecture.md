@@ -33,7 +33,7 @@ A project that nobody uses closes its connections. The next request opens them a
 | `auth`, `storage`, `realtime`, `cron`, `pgmq` | the system | read some of it and call the functions |
 | `basehive` | the system | call `basehive.embed_table`; the rest is closed |
 
-Because the system tables belong to another role, a migration or an agent cannot break sign-in or read password hashes. In return the system role never runs code of the project: it only finds built-in functions, and what the project owns is loaded, changed and deleted over connections with the rights of the project. That is why casts with your own functions are not possible. This is also why triggers on `auth.users` are not possible: they would run with rights you do not have.
+Because the system tables belong to another role, a migration or an agent cannot break sign-in or read password hashes. In return the system role never runs code of the project: it only finds built-in functions, and what the project owns is read, changed and deleted over connections with the rights of the project. Reading matters too: Postgres runs functions from indexes, statistics and checks while it plans a query, with the rights of whoever asks. The tables of the file storage count as owned by the project, because you write policies for them. That is why casts with your own functions are not possible. This is also why triggers on `auth.users` are not possible: they would run with rights you do not have.
 
 ## Background work
 

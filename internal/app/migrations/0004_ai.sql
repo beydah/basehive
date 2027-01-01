@@ -42,52 +42,69 @@ begin
 end $$;
 revoke execute on function basehive.embed() from public;
 
--- Puts the rows of a table into the queue: those without a vector, or all of them
-create function basehive.embed_again(id uuid, missing boolean) returns bigint language plpgsql security definer set search_path = '' as $$
-declare v basehive.vectorizers; k text; n bigint; t text;
+-- The tables belong to the project. Postgres runs functions from their indexes, statistics and checks already while it plans a query,
+-- so a security definer function must not read them: the rows are looked up with the rights of the caller (embed_again), and the
+-- system part only takes the keys (embed_add).
+create function basehive.embed_source(id uuid, out table_name text, out target text) language sql stable security definer as $$
+  select v.table_name, v.target from basehive.vectorizers v where v.id = embed_source.id
+$$;
+create function basehive.embed_add(id uuid, keys jsonb[]) returns void language plpgsql security definer as $$
 begin
-  select * into v from basehive.vectorizers x where x.id = embed_again.id;
+  insert into basehive.embed_queue as q (vectorizer_id, key) select distinct embed_add.id, k from unnest(keys) k where jsonb_typeof(k) = 'object'
+    on conflict (vectorizer_id, key) do update set version = q.version + 1, attempts = 0, next_at = now(), error = null;
+  perform pg_notify('basehive_embed', '');
+end $$;
+
+-- Puts the rows of a table into the queue: those without a vector, or all of them
+create function basehive.embed_again(id uuid, missing boolean) returns bigint language plpgsql as $$
+declare v record; k text; n bigint := 0; t text; x jsonb; part jsonb[] := '{}';
+begin
+  select * into v from basehive.embed_source(embed_again.id);
   t := 'public.' || pg_catalog.quote_ident(v.table_name);
   if pg_catalog.to_regclass(t) is null then raise exception 'There is no table %', v.table_name using errcode = '22023'; end if;
-  execute pg_catalog.format('lock table only %s in access share mode', t);   -- nobody can put a view in its place from here on
   select pg_catalog.string_agg(pg_catalog.format('%L, t.%I', a.attname, a.attname), ', ') into k from pg_catalog.pg_index i join pg_catalog.pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
     where i.indrelid = pg_catalog.to_regclass(t) and i.indisprimary;
   if k is null then raise exception 'The table % needs a primary key', v.table_name using errcode = '22023'; end if;
-  execute pg_catalog.format('insert into basehive.embed_queue as q (vectorizer_id, key) select $1, pg_catalog.jsonb_build_object(%s) from %s t where not $2 or t.%I is null
-    on conflict (vectorizer_id, key) do update set version = q.version + 1, attempts = 0, next_at = pg_catalog.now(), error = null', k, t, v.target) using v.id, missing;
-  get diagnostics n = row_count;
-  perform pg_catalog.pg_notify('basehive_embed', '');
+  for x in execute pg_catalog.format('select pg_catalog.jsonb_build_object(%s) from %s t where not $1 or t.%I is null', k, t, v.target) using missing loop
+    part := part || x; n := n + 1;
+    if n % 1000 = 0 then perform basehive.embed_add(embed_again.id, part); part := '{}'; end if;
+  end loop;
+  if pg_catalog.cardinality(part) > 0 then perform basehive.embed_add(embed_again.id, part); end if;
   return n;
 end $$;
-revoke execute on function basehive.embed_again(uuid, boolean) from public;
 
--- Fills a vector column from text columns, from now on and for the rows that are there. For migrations:
--- select basehive.embed_table('products', '{name,description}', 'embedding');
-create function basehive.embed_table(table_name text, columns text[], target text default 'embedding') returns uuid
-language plpgsql security definer set search_path = '' as $$
-declare t regclass := pg_catalog.to_regclass('public.' || pg_catalog.quote_ident(table_name)); pk text[]; v uuid; c text; typ text; trg text;
+create function basehive.embed_attach(table_name text, columns text[], target text) returns uuid language plpgsql security definer as $$
+declare t regclass := to_regclass('public.' || quote_ident(table_name)); pk text[]; v uuid; c text; typ text; trg text;
 begin
   if t is null then raise exception 'There is no table %', table_name using errcode = '22023'; end if;
-  select pg_catalog.array_agg(a.attname::text order by k.i) into pk from pg_catalog.pg_index i, pg_catalog.unnest(i.indkey::int2[]) with ordinality k(n, i) join pg_catalog.pg_attribute a on a.attrelid = t and a.attnum = k.n
+  select array_agg(a.attname::text order by k.i) into pk from pg_index i, unnest(i.indkey::int2[]) with ordinality k(n, i) join pg_attribute a on a.attrelid = t and a.attnum = k.n
     where i.indrelid = t and i.indisprimary;
   if pk is null then raise exception 'The table % needs a primary key', table_name using errcode = '22023'; end if;
-  if coalesce(pg_catalog.cardinality(columns), 0) not between 1 and 5 then raise exception 'Pick one to five columns with text' using errcode = '22023'; end if;
+  if coalesce(cardinality(columns), 0) not between 1 and 5 then raise exception 'Pick one to five columns with text' using errcode = '22023'; end if;
   foreach c in array columns || target loop
-    select y.typname into typ from pg_catalog.pg_attribute a join pg_catalog.pg_type y on y.oid = a.atttypid where a.attrelid = t and a.attname = c and a.attnum > 0 and not a.attisdropped and (c <> target or a.attgenerated = '');
+    select y.typname into typ from pg_attribute a join pg_type y on y.oid = a.atttypid where a.attrelid = t and a.attname = c and a.attnum > 0 and not a.attisdropped and (c <> target or a.attgenerated = '');
     if c = target and typ is distinct from 'vector' and typ is distinct from 'halfvec' then raise exception 'The column % must be of type vector', c using errcode = '22023'; end if;
     if c <> target and (typ is null or typ in ('vector', 'halfvec', 'bytea')) then raise exception 'There is no text column %', c using errcode = '22023'; end if;
     typ := null;
   end loop;
-  insert into basehive.vectorizers as x (table_name, columns, target) values (embed_table.table_name, embed_table.columns, embed_table.target)
+  insert into basehive.vectorizers as x (table_name, columns, target) values (embed_attach.table_name, embed_attach.columns, embed_attach.target)
     on conflict on constraint vectorizers_target do update set columns = excluded.columns returning x.id into v;
-  trg := 'basehive_embed_' || pg_catalog.left(v::text, 8);
-  execute pg_catalog.format('drop trigger if exists %I on %s', trg, t);
-  execute pg_catalog.format('create trigger %I after insert or update on %s for each row execute function basehive.embed(%L, %L, %L, %L)', trg, t, v, pk, columns, target);
+  trg := 'basehive_embed_' || left(v::text, 8);
+  execute format('drop trigger if exists %I on %s', trg, t);
+  execute format('create trigger %I after insert or update on %s for each row execute function basehive.embed(%L, %L, %L, %L)', trg, t, v, pk, columns, target);
+  return v;
+end $$;
+
+-- Fills a vector column from text columns, from now on and for the rows that are there. For migrations:
+-- select basehive.embed_table('products', '{name,description}', 'embedding');
+create function basehive.embed_table(table_name text, columns text[], target text default 'embedding') returns uuid language plpgsql as $$
+declare v uuid := basehive.embed_attach(table_name, columns, target);
+begin
   perform basehive.embed_again(v, true);
   return v;
 end $$;
-revoke execute on function basehive.embed_table(text, text[], text) from public;
-grant execute on function basehive.embed_table(text, text[], text) to basehive_admin;
+revoke execute on function basehive.embed_source(uuid), basehive.embed_add(uuid, jsonb[]), basehive.embed_again(uuid, boolean), basehive.embed_attach(text, text[], text), basehive.embed_table(text, text[], text) from public;
+grant execute on function basehive.embed_source(uuid), basehive.embed_add(uuid, jsonb[]), basehive.embed_again(uuid, boolean), basehive.embed_attach(text, text[], text), basehive.embed_table(text, text[], text) to basehive_admin;
 
 -- Writing a vector is not a change anybody waits for: no webhook and no realtime event
 create or replace function basehive.webhook() returns trigger language plpgsql security definer set search_path = '' as $$

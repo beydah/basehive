@@ -24,11 +24,12 @@ Knowledge bases, a memory for agents and queues, with fewer dependencies than be
 
 - **Five dependencies:** PostgreSQL, pgvector, pgx, golang.org/x/crypto and the Geist typeface. WebSocket, certificates, index suggestions and icons are our own now. The app image is less than half as large.
 - **Built-in HTTPS no longer needs Caddy.** The installer moves an existing installation; by hand, see [Upgrading](docs/installation.md#upgrading).
+- When a user is deleted, `on delete` triggers of your tables run with limited rights. A trigger that writes into a schema of your own needs a `security definer` function.
 - Index suggestions also cover full-text, JSON and vector columns. They no longer estimate how much faster a query gets.
 
 ### Security
 
-- Somebody who may change the structure of a project could run code with the rights of the system role, and so read password hashes, API key hashes and statistics of the whole server: with functions that have the name of a built-in one, with types in the temporary schema, or with triggers that run when a user is deleted. Found in our own review. **Please upgrade, above all if several people or agents work on your server.**
+- Somebody who may change the structure of a project could run code with the rights of the system role, and so read password hashes, API key hashes and statistics of the whole server: with functions that have the name of a built-in one, with types in the temporary schema, with functions in indexes, statistics or checks (Postgres runs them while it plans a query), or with triggers that run when a user is deleted or a backup is opened. Found in our own reviews. **Please upgrade, above all if several people or agents work on your server.**
 - Casts with their own function (`create cast ... with function`) are refused; existing ones are dropped at the first start, and left out when an old backup is opened. If something in the project still needs such a cast, it stays and the log of `basehive-db` names it.
 
 ### Fixed

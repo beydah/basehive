@@ -252,7 +252,7 @@ func (s *Server) store(ctx context.Context, w http.ResponseWriter, id Identity, 
 	if err != nil {
 		return "", "", err
 	}
-	b, err := scanBucket(s.db.Sys.QueryRow(ctx, "select "+bucketCols+" from storage.buckets where id = $1", up.Bucket))
+	b, err := s.bucket(ctx, up.Bucket)
 	if err != nil {
 		return "", "", err
 	}
@@ -423,6 +423,21 @@ func findObject(ctx context.Context, q queryer, bkt, name string) (*object, erro
 	return o, json.Unmarshal(m, &o.Meta)
 }
 
+// bucket and object read for addresses that need no key. The tables belong to the project (people write policies for them), so the
+// system role must not query them: see db/project.sql.
+func (s *Server) bucket(ctx context.Context, id string) (b *bucket, err error) {
+	err = s.db.as(ctx, serviceIdentity, func(tx pgx.Tx) (err error) {
+		b, err = scanBucket(tx.QueryRow(ctx, "select "+bucketCols+" from storage.buckets where id = $1", id))
+		return
+	})
+	return
+}
+
+func (s *Server) object(ctx context.Context, bkt, name string) (o *object, err error) {
+	err = s.db.as(ctx, serviceIdentity, func(tx pgx.Tx) (err error) { o, err = findObject(ctx, tx, bkt, name); return })
+	return
+}
+
 func inlineSafe(t string) bool {
 	t, _, _ = mime.ParseMediaType(t)
 	return t != "image/svg+xml" && (strings.HasPrefix(t, "image/") || strings.HasPrefix(t, "video/") || strings.HasPrefix(t, "audio/")) || t == "application/pdf" || t == "text/plain"
@@ -584,13 +599,13 @@ func (s *Server) storageHandler(w http.ResponseWriter, r *http.Request) {
 			if at(1) == "info" {
 				i = 3
 			}
-			b, err := scanBucket(s.db.Sys.QueryRow(ctx, "select "+bucketCols+" from storage.buckets where id = $1", at(i)))
+			b, err := s.bucket(ctx, at(i))
 			if err == nil && !b.Public {
 				err = sErr(404, "Bucket not found", "Bucket not found")
 			}
 			var o *object
 			if err == nil {
-				o, err = findObject(ctx, s.db.Sys, at(i), rest(i+1))
+				o, err = s.object(ctx, at(i), rest(i+1))
 			}
 			if err != nil {
 				s.storageFail(w, err)
@@ -606,7 +621,7 @@ func (s *Server) storageHandler(w http.ResponseWriter, r *http.Request) {
 			_, err := s.checkPath(r.URL.Query().Get("token"), "r", at(2), rest(3))
 			var o *object
 			if err == nil {
-				o, err = findObject(ctx, s.db.Sys, at(2), rest(3))
+				o, err = s.object(ctx, at(2), rest(3))
 			}
 			if err != nil {
 				s.storageFail(w, err)

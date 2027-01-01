@@ -22,13 +22,14 @@ import (
 // Memories without a vector are its second source of work.
 
 type embedder struct {
-	s       *Server
-	wake    chan struct{}
-	pending atomic.Int64 // rows that wait for a provider that is switched on; keeps the project awake
-	slow    atomic.Int64 // questions go without the provider until then (unix ms)
-	cfg     atomic.Pointer[aiConfig]
-	cache   vectorCache
-	writing sync.Mutex // vectors are written and the provider is changed one after the other, so that two models never mix
+	s        *Server
+	wake     chan struct{}
+	pending  atomic.Int64 // rows that wait for a provider that is switched on; keeps the project awake
+	slow     atomic.Int64 // questions go without the provider until then (unix ms)
+	cfg      atomic.Pointer[aiConfig]
+	cache    vectorCache
+	writing  sync.Mutex // vectors are written and the provider is changed one after the other, so that two models never mix
+	changing sync.Mutex // the page and the worker must not queue everything twice
 
 	mu    sync.Mutex
 	err   string    // why it is not getting on
@@ -463,6 +464,8 @@ func (s *Server) vectorizer(ctx context.Context, id string) (*vectorizer, error)
 // changeModel puts everything that is from another model into the queue: old and new vectors cannot be compared.
 // A table counts as changed over only once its rows are in the queue; until then the worker tries again.
 func (s *Server) changeModel(ctx context.Context, model string) error {
+	s.embed.changing.Lock()
+	defer s.embed.changing.Unlock()
 	rows, err := s.db.Sys.Query(ctx, "select id::text from basehive.vectorizers where model is not null and model <> $1", model)
 	if err != nil {
 		return err
@@ -472,18 +475,23 @@ func (s *Server) changeModel(ctx context.Context, model string) error {
 		return err
 	}
 	for _, id := range ids {
-		err := pgx.BeginFunc(ctx, s.db.Sys, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, "select basehive.embed_again($1, false)", id); err != nil {
-				return err
-			}
-			_, err := tx.Exec(ctx, "update basehive.vectorizers set model = $2 where id = $1", id, model)
-			return err
-		})
+		err := s.embedAgain(ctx, id)
+		if err == nil {
+			_, err = s.db.Sys.Exec(ctx, "update basehive.vectorizers set model = $2 where id = $1", id, model)
+		}
 		if c := pgCode(err); err != nil && c != "22023" && c != "42P01" && c != "42703" { // a table or column that is gone is shown with its error on the page
 			return err
 		}
 	}
 	return nil
+}
+
+// embedAgain queues all rows of a table. It reads the table, so it runs with the rights of the project.
+func (s *Server) embedAgain(ctx context.Context, id string) error {
+	return pgx.BeginFunc(ctx, s.db.Admin, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "set local statement_timeout = '10min'; select basehive.embed_again('"+id+"', false)")
+		return err
+	})
 }
 
 // ---- management API ----
@@ -605,6 +613,10 @@ func (s *Server) aiRoutes(h func(pattern, scope string, fn adminFn)) {
 			if err := s.changeModel(ctx, c.id()); err != nil {
 				return nil, err
 			}
+			// Tables that waited because the number of dimensions did not fit may fit now
+			if _, err := s.db.Sys.Exec(ctx, "update basehive.embed_queue set next_at = now(), attempts = 0, error = null where next_at = 'infinity' and error like '% dimensions, the provider is set to %'"); err != nil {
+				return nil, err
+			}
 			if err := s.db.Sys.QueryRow(ctx, "select (select count(*) from basehive.embed_queue where next_at < 'infinity') + (select count(*) from basehive.memories where replaced_at is null and model is distinct from $1)", c.id()).Scan(&queued); err != nil {
 				return nil, err
 			}
@@ -656,7 +668,7 @@ func (s *Server) aiRoutes(h func(pattern, scope string, fn adminFn)) {
 		if err != nil {
 			return nil, err
 		}
-		_, err = s.db.Sys.Exec(ctx, "select basehive.embed_again($1, false)", z.ID)
+		err = s.embedAgain(ctx, z.ID)
 		s.audit(ctx, p.Name, "ai.table_rebuild", z.Table, nil, err)
 		return map[string]bool{"ok": err == nil}, err
 	})

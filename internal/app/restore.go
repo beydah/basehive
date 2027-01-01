@@ -42,7 +42,7 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 	// Skips what the template already has: schemas, extensions, event triggers and functions of the superuser
 	keep := filterList(string(toc), skipOnRestore)
 	// Version 0.1 allowed casts with functions. They are refused now (on_ddl), and one of them must not make the whole backup useless.
-	keep, err = withoutCasts(keep, func(l string) (string, error) {
+	entry := func(l string) (string, error) {
 		lst, err := writeList([]string{l})
 		if err != nil {
 			return "", err
@@ -50,7 +50,8 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 		defer os.Remove(lst)
 		b, err := c.pgTool(ctx, "system", "pg_restore", "-L", lst, "-f", "-", dump).Output()
 		return string(b), err
-	}, j)
+	}
+	keep, err = withoutCasts(keep, entry, j)
 	if err != nil {
 		return errors.New("the backup content could not be read")
 	}
@@ -92,7 +93,15 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 		case strings.HasSuffix(l, " basehive_system"):
 			ours = append(ours, l)
 		case systemTrigger.MatchString(l):
-			triggers = append(triggers, l)
+			q, err := entry(l)
+			if err != nil {
+				return errors.New("the backup content could not be read")
+			}
+			if ourTrigger(q) {
+				triggers = append(triggers, l)
+			} else {
+				theirs = append(theirs, l)
+			}
 		default:
 			theirs = append(theirs, l)
 		}
@@ -141,7 +150,27 @@ func withoutCasts(list []string, read func(string) (string, error), j *job) ([]s
 	return out, nil
 }
 
+// Triggers that may be ours, by name. A project can use these names too, so ourTrigger looks at the statement as well.
 var systemTrigger = regexp.MustCompile(` TRIGGER (public .+ basehive_\w+|storage objects objects_trash) basehive_admin$`)
+
+var triggerStatement = regexp.MustCompile(`^CREATE TRIGGER (?:basehive_\w+|objects_trash) AFTER (?:INSERT|UPDATE|DELETE)(?: OR (?:INSERT|UPDATE|DELETE))*` +
+	` ON (?:public|storage)\.(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*) FOR EACH ROW` +
+	` EXECUTE FUNCTION (?:realtime\.notify|basehive\.webhook|basehive\.embed|storage\.to_trash)\((?:'(?:[^']|'')*'(?:, '(?:[^']|'')*')*)?\);` +
+	`(?:\n\nALTER TABLE (?:public|storage)\.(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*) (?:DISABLE|ENABLE ALWAYS|ENABLE REPLICA) TRIGGER (?:basehive_\w+|objects_trash);)?$`)
+
+// ourTrigger tells whether the SQL of a backup entry creates exactly a trigger as BaseHive writes it. Anything else, above all a
+// condition, could run code of the project while the system role creates the trigger.
+func ourTrigger(sql string) bool {
+	i := strings.Index(sql, "\nCREATE TRIGGER ")
+	if i < 0 {
+		return false
+	}
+	q := strings.TrimSpace(sql[i:])
+	if k := strings.Index(q, "\n\n\n--\n-- "); k > 0 { // the comment at the end of the output
+		q = strings.TrimSpace(q[:k])
+	}
+	return triggerStatement.MatchString(q)
+}
 
 const dropDefaultACL = `alter default privileges in schema public revoke all on tables from anon, authenticated, service_role, basehive_reader;
 alter default privileges in schema public revoke all on sequences from anon, authenticated, service_role;

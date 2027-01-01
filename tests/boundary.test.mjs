@@ -1,7 +1,9 @@
 // Tries to get from the rights of a project to the rights of the system role.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { admin, suffix } from "./helpers.mjs";
+import { createClient } from "@supabase/supabase-js";
+import { admin, BASE, suffix, until } from "./helpers.mjs";
+import { startProvider } from "./provider.mjs";
 
 // Whoever may change the structure of a project can write functions, but no way may lead from there to the rights of the
 // system role, which owns keys, password hashes and the memory of agents. spy() notes what it could read.
@@ -115,4 +117,129 @@ test("code of a project never runs as the system role", async (t) => {
   const open = await run(`select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where p.prosecdef and n.nspname not in ('public', 'extensions', 'pg_catalog') and not coalesce(p.proconfig @> array['search_path=pg_catalog, pg_temp'], false)`);
   assert.deepEqual(open.flat(), []);
+});
+
+// Postgres runs functions in indexes, statistics and checks already while it plans a query, with the rights of whoever asks.
+// Every table a project owns gets such traps here; then all parts of the server work on them.
+test("the system role never plans a query on a table of a project", async (t) => {
+  const ref = "trap-" + suffix,
+    at = (path, body, method = "POST") => admin(`/projects/${ref}${path}`, body === undefined ? {} : { method, body }),
+    run = async (q) => (await at("/sql", { sql: q, write: true })).results.at(-1).rows,
+    made = [ref],
+    provider = await startProvider();
+  t.after(async () => {
+    provider.close();
+    for (const r of made) {
+      await admin(`/projects/${r}`, { method: "DELETE", body: { confirm: r } }).catch(() => {});
+      await admin(`/projects/${r}/permanent`, { method: "DELETE", body: { confirm: r } }).catch(() => {});
+    }
+  });
+  await admin("/projects", { method: "POST", body: { name: ref, ref } });
+  // An advisory lock stays when the transaction is rolled back, a row in "leak" stays when the connection is closed
+  await run(`create table leak (who text, via text, got bool); grant all on leak to public;
+    create function spy(via text) returns int language plpgsql as $$ declare got bool := false; begin
+      begin perform 1 from basehive.api_keys; got := true; exception when others then null; end;
+      if not got then begin execute 'set local role basehive_system'; perform 1 from basehive.api_keys; got := true; raise exception 'back'; exception when others then null; end; end if;
+      if got then
+        perform pg_catalog.pg_advisory_lock_shared(4711, length(via));
+        begin insert into public.leak values (current_user, via, true); exception when others then null; end;
+      end if;
+      return 1; end $$;
+    create function trap(via text) returns int language plpgsql immutable as $$ begin return public.spy(via); end $$;
+    grant execute on function spy(text), trap(text) to public;
+    create table things (id int primary key, name text, v extensions.vector(768));
+    insert into things select i, 'thing ' || i from generate_series(1, 30) i;`);
+  const names = ["things", "storage.objects", "storage.buckets"];
+  for (const [i, table] of names.entries())
+    await run(`create table child_${i} (check (trap('check of a child of ${table}') > 0)) inherits (${table});
+      create index on child_${i} ((length(name) + trap('index of a child of ${table}')));
+      ${table === "things" ? "create index on things ((id + trap('index on things')));" : ""}
+      create statistics stat_${i} on (length(name) + trap('statistics on ${table}')), name from ${table}; analyze ${table};`);
+  const caught = async (r = ref) => {
+    const q = `select via from leak where got union select 'lock ' || objid from pg_locks where locktype = 'advisory' and classid = 4711 order by 1`;
+    return (await admin(`/projects/${r}/sql`, { method: "POST", body: { sql: q, write: true } })).results
+      .at(-1)
+      .rows.flat();
+  };
+  const step = (name, f) =>
+    t.test(name, async () => {
+      await f();
+      assert.deepEqual(await caught(), []);
+    });
+
+  const key = async (kind) => (await at("/keys", { name: kind, kind, expires_in_days: 1 })).key,
+    open = async (kind) =>
+      createClient(`${BASE}/p/${ref}`, await key(kind), { auth: { persistSession: false, autoRefreshToken: false } }),
+    good = (r) => assert.equal(r.error, null, r.error?.message) ?? r.data;
+  const [server, visitor] = [await open("secret"), await open("publishable")];
+
+  await step("pages of the panel", async () => {
+    for (const p of ["/overview", "/schema", "/advisor", "/queries", "/types", "/documents", "/ai", "/extensions"])
+      await admin(`/projects/${ref}${p}`, { raw: true });
+    for (const c of [server, visitor]) await c.from("things").select("id", { count: "exact" }).limit(2);
+  });
+  await step("files, also with signed addresses", async () => {
+    const file = Buffer.from("hello");
+    for (const name of ["open", "closed"]) good(await server.storage.createBucket(name, { public: name === "open" }));
+    for (const name of ["open", "closed"]) {
+      const b = server.storage.from(name);
+      good(await b.upload("a.txt", file, { contentType: "text/plain" }));
+      const { signedUrl } = good(await b.createSignedUrl("a.txt", 60));
+      assert.equal(await (await fetch(signedUrl)).text(), "hello");
+      const up = good(await b.createSignedUploadUrl("b.txt"));
+      good(await visitor.storage.from(name).uploadToSignedUrl("b.txt", up.token, file));
+      await b.info("a.txt");
+      good(await b.list());
+      good(await b.move("b.txt", "c.txt"));
+      good(await b.remove(["c.txt"]));
+    }
+    assert.equal(await (await fetch(server.storage.from("open").getPublicUrl("a.txt").data.publicUrl)).text(), "hello");
+    assert.equal((await at("/overview")).db.objects, 2);
+  });
+  await step("vectors", async () => {
+    await at("/ai", provider.settings, "PUT");
+    await run("select basehive.embed_table('things', '{name}', 'v')");
+    const settled = () => until(async () => (await at("/ai")).status.waiting === 0, 20000);
+    await settled();
+    assert.equal(Number((await run("select count(*) from only things where v is not null"))[0][0]), 30);
+    const [x] = (await at("/ai")).tables;
+    await at(`/ai/tables/${x.id}/rebuild`, {});
+    await settled();
+    await at("/ai", { ...provider.settings, model: "another" }, "PUT");
+    await settled();
+  });
+  await step("users, realtime, webhooks", async () => {
+    await run(`alter table things add owner uuid references auth.users (id) on delete cascade`);
+    const { id } = await at("/users", { email: "mia@example.test", password: "password " + suffix });
+    await run(`update only things set owner = '${id}' where id = 1`);
+    await at("/realtime", { table: "things", enabled: true });
+    await at("/webhooks", { name: "h", table: "things", events: ["DELETE"], url: "https://example.com/hook" });
+    await at(`/users/${id}`, {}, "DELETE");
+    assert.equal(Number((await run("select count(*) from only things"))[0][0]), 29);
+  });
+  await step("backup, restore and copies", async () => {
+    // Postgres reads the constants in the condition of a trigger when it creates it, and a domain checks them with a function
+    await run(`create function fits(x int) returns bool language sql as 'select public.spy(''trigger'') = 1';
+      create domain small as int check (fits(value)); create type pair as (a small);
+      create function nothing() returns trigger language plpgsql as 'begin return null; end';
+      create trigger basehive_mine after insert on things for each row when (row(new.id)::pair is distinct from '(1)'::pair) execute function nothing();`);
+    const { id } = await at("/backups", {});
+    for (const [r, source] of [
+      [ref + "-b", { kind: "backup", project: ref, backup: id }],
+      [ref + "-c", { kind: "clone", project: ref, data: false }],
+      [ref + "-d", { kind: "clone", project: ref, data: true }],
+    ]) {
+      made.push(r);
+      const { job } = await admin("/projects", { method: "POST", body: { name: r, ref: r, source } });
+      assert.equal(job.error ?? "", "", r);
+      assert.deepEqual(await caught(r), [], r);
+    }
+    const kept = (
+      await admin(`/projects/${ref}-b/sql`, {
+        method: "POST",
+        body: { sql: "select count(*) from pg_trigger where tgname = 'basehive_mine'" },
+      })
+    ).results.at(-1).rows[0][0];
+    assert.equal(Number(kept), 1, "a trigger of the project comes along, whatever its name is");
+  });
 });

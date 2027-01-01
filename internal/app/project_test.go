@@ -2,7 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -143,5 +145,33 @@ func TestScram(t *testing.T) {
 	v, err := scramVerifier("hidden")
 	if err != nil || !strings.HasPrefix(v, "SCRAM-SHA-256$4096:") || strings.Contains(v, "hidden") || strings.Count(v, "$") != 2 {
 		t.Error(v, err)
+	}
+}
+
+func TestWithoutCasts(t *testing.T) {
+	sql := map[string]string{
+		"1; 2605 10 CAST - CAST (public.mood AS json) ":    "SET x = 1;\n\nCREATE CAST (public.mood AS json) WITH FUNCTION public.mood_json(public.mood);\n",
+		"2; 2605 11 CAST - CAST (public.mood AS text) ":    "CREATE CAST (public.mood AS text) WITH INOUT AS ASSIGNMENT;\n",
+		"3; 2605 12 CAST - CAST (text AS public.vec) ":     "CREATE CAST (text AS public.vec) WITH FUNCTION extensions.f(text);\n",
+		"4; 1259 13 TABLE public broadcast basehive_admin": "CREATE TABLE ...",
+	}
+	j := &job{}
+	got, err := withoutCasts(slices.Sorted(maps.Keys(sql)), func(l string) (string, error) { return sql[l], nil }, j)
+	if err != nil || len(got) != 3 || strings.HasPrefix(got[0], "1;") || len(j.Log) != 1 || !strings.Contains(j.Log[0].Text, "CAST (public.mood AS json)") {
+		t.Fatal(got, j.Log, err)
+	}
+}
+
+func TestSystemTrigger(t *testing.T) {
+	for l, want := range map[string]bool{
+		"1; 2620 9 TRIGGER public notes basehive_realtime basehive_admin":           true,
+		"2; 2620 9 TRIGGER public two words basehive_embed_1a2b3c4d basehive_admin": true,
+		"3; 2620 9 TRIGGER storage objects objects_trash basehive_admin":            true,
+		"4; 2620 9 TRIGGER public basehive_webhook touch basehive_admin":            false,
+		"5; 2620 9 TRIGGER public notes touch basehive_admin":                       false,
+	} {
+		if systemTrigger.MatchString(l) != want {
+			t.Error(l)
+		}
 	}
 }

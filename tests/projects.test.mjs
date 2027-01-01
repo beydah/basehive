@@ -239,6 +239,17 @@ test("requests that arrive during a clone wait and do not fail", async () => {
 });
 
 test("a new project is opened from a backup and swapped onto the main address", async () => {
+  // the three kinds of triggers that BaseHive itself puts on tables
+  await sql(B, "alter table notes add v extensions.vector(4)");
+  await post(B, "/realtime", { table: "notes", enabled: true });
+  await post(B, "/webhooks", { name: "h", table: "notes", events: ["INSERT"], url: "https://example.com/hook" });
+  await post(B, "/ai/tables", { table: "notes", target: "v", columns: ["body"] });
+  const triggers = async (ref) =>
+    (
+      await sql(ref, "select tgname from pg_trigger where tgrelid = 'notes'::regclass and not tgisinternal order by 1")
+    )[0].rows.flat();
+  const own = await triggers(B);
+  assert.equal(own.length, 3, own.join());
   const y = await post(B, "/backups");
   const before = (await p(B, "/schema")).tables.find((x) => x.name === "notes");
   await admin(`/projects/${B}/ai`, { method: "PUT", body: { provider: "", app_memory: true } });
@@ -247,6 +258,7 @@ test("a new project is opened from a backup and swapped onto the main address", 
   await create("Restored " + suffix, G, { kind: "backup", project: B, backup: y.id });
   const after = (await p(G, "/schema")).tables.find((x) => x.name === "notes");
   for (const k of ["columns", "pk", "policies", "rls"]) assert.deepEqual(after[k], before[k], k);
+  assert.deepEqual(await triggers(G), own, "realtime, webhooks and vectors go on");
   assert.deepEqual(
     (
       await sql(

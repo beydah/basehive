@@ -77,6 +77,7 @@
  "Invalid Refresh Token: Already Used": "Oturum yenileme belirteci daha önce kullanılmış",
  "Invalid Refresh Token: Refresh Token Not Found": "Oturum yenileme belirteci bulunamadı",
  "Invalid login credentials": "E-posta ya da şifre hatalı",
+ "Left out: {0}, because casts with their own function are not possible any more": "Atlandı: {0}, çünkü kendi fonksiyonunu kullanan tür dönüşümleri artık yapılamıyor",
  "Loading tables and rows": "Tablolar ve satırlar yükleniyor",
  "Looks like a password, a key or a card number": "Şifreye, anahtara ya da kart numarasına benziyor",
  "Looks like an account number": "Hesap numarasına benziyor",

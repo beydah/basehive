@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -40,6 +41,19 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 	}
 	// Skips what the template already has: schemas, extensions, event triggers and functions of the superuser
 	keep := filterList(string(toc), skipOnRestore)
+	// Version 0.1 allowed casts with functions. They are refused now (on_ddl), and one of them must not make the whole backup useless.
+	keep, err = withoutCasts(keep, func(l string) (string, error) {
+		lst, err := writeList([]string{l})
+		if err != nil {
+			return "", err
+		}
+		defer os.Remove(lst)
+		b, err := c.pgTool(ctx, "system", "pg_restore", "-L", lst, "-f", "-", dump).Output()
+		return string(b), err
+	}, j)
+	if err != nil {
+		return errors.New("the backup content could not be read")
+	}
 	var extra backupExtras
 	if b, err := os.ReadFile(filepath.Join(dir, "extras.json")); err == nil {
 		if err := json.Unmarshal(b, &extra); err != nil {
@@ -70,30 +84,28 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 	}
 	defer p.Exec(context.WithoutCancel(ctx), "revoke create on schema storage from basehive_admin")
 	j.say("Loading tables and rows")
-	// What belongs to the project is loaded with its own rights, because checks and indexes run its functions
-	ours, theirs := []string{}, []string{}
+	// What belongs to the project is loaded with its own rights, because checks and indexes run its functions. The triggers that
+	// BaseHive puts on its tables come last and call functions only the system role may use; no rows are written any more by then.
+	var ours, theirs, triggers []string
 	for _, l := range keep {
-		if strings.HasSuffix(l, " basehive_system") {
+		switch {
+		case strings.HasSuffix(l, " basehive_system"):
 			ours = append(ours, l)
-		} else {
+		case systemTrigger.MatchString(l):
+			triggers = append(triggers, l)
+		default:
 			theirs = append(theirs, l)
 		}
 	}
 	for _, x := range []struct {
 		kind string
 		list []string
-	}{{"system", ours}, {"admin", theirs}} {
+	}{{"system", ours}, {"admin", theirs}, {"system", triggers}} {
 		lst, err := writeList(x.list)
 		if err != nil {
 			return err
 		}
 		defer os.Remove(lst)
-		if x.kind == "admin" { // creating the triggers needs these rights for a moment
-			if _, err := p.Exec(ctx, fmt.Sprintf(triggerRights, "grant", "to")); err != nil {
-				return hideDSN(err)
-			}
-			defer p.Exec(context.WithoutCancel(ctx), fmt.Sprintf(triggerRights, "revoke", "from"))
-		}
 		out, err := c.pgTool(ctx, x.kind, "pg_restore", "--exit-on-error", "--single-transaction", "--no-password", "-L", lst, "-d", c.Database, dump).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("pg_restore: %s", tail(string(out), 600))
@@ -108,10 +120,28 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 	return nil
 }
 
-const triggerRights = `do $$ declare f record; begin
-  for f in select p.oid::regprocedure as name from pg_proc p where p.prorettype = 'trigger'::regtype and p.proowner = 'basehive_system'::regrole loop
-    execute format('%s execute on function %%s %s basehive_admin', f.name);
-  end loop; end $$`
+var castFunction = regexp.MustCompile(`(?m)^CREATE (CAST \(.+\)) WITH FUNCTION (\w+)\.`)
+
+// withoutCasts leaves out the casts that call a function of the project; read returns the SQL of an entry.
+func withoutCasts(list []string, read func(string) (string, error), j *job) ([]string, error) {
+	out := []string{}
+	for _, l := range list {
+		if strings.Contains(l, " CAST - ") {
+			s, err := read(l)
+			if err != nil {
+				return nil, err
+			}
+			if m := castFunction.FindStringSubmatch(s); m != nil && m[2] != "extensions" && m[2] != "pg_catalog" {
+				j.say("Left out: %s, because casts with their own function are not possible any more", m[1])
+				continue
+			}
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
+var systemTrigger = regexp.MustCompile(` TRIGGER (public .+ basehive_\w+|storage objects objects_trash) basehive_admin$`)
 
 const dropDefaultACL = `alter default privileges in schema public revoke all on tables from anon, authenticated, service_role, basehive_reader;
 alter default privileges in schema public revoke all on sequences from anon, authenticated, service_role;

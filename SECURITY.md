@@ -30,27 +30,34 @@ BaseHive is a beta. Its security has been tested by its author and by automated 
 
 - Two-step sign-in with an authenticator app and recovery codes. After 5 wrong attempts from one address there is a pause of 15 minutes. Sessions end after 12 hours, and at once when the password changes.
 - Team members get a role per project. Agent keys get single permissions, can be limited to one project and to an expiry date, and can never manage the server or the team, or delete a project for good.
-- Access can be limited to IP addresses, to the inside of the server, or to a Cloudflare tunnel, separately for the panel and the app API.
+- Access can be limited to IP addresses, or to the inside of the server, separately for the panel and the app API.
 - A strict content security policy; the panel loads nothing from other servers.
 - Changes are written to an activity log.
+
+**Documents and the memory of agents**
+
+- A search runs with the rights of the person who asks; row policies apply inside it.
+- Texts go to an AI provider only after somebody has set one for the project, and never with Ollama on your own server.
+- The memory of agents is closed to the SQL editor, to API keys and to other project roles. Seeing that of others needs a permission that agents cannot get, and every look is logged and shown to the person. See [docs/memory.md](docs/memory.md#review-in-a-team).
 
 **Server**
 
 - The database port is not published. The Postgres superuser can only be reached from inside the database container.
 - The app container runs without root rights, with a read-only file system and without Linux capabilities.
-- Webhooks, email servers and sign-in providers cannot be used to reach private networks.
-- Stored credentials (email password, client secrets, tunnel token, key of the backup bucket) are encrypted with keys derived from `BASEHIVE_SECRET`.
+- Webhooks, email servers, sign-in providers and AI providers cannot be used to reach private networks, except for the hosts the administrator of the server allows.
+- Stored credentials (email password, client secrets, keys of AI providers and of the backup bucket) are encrypted with keys derived from `BASEHIVE_SECRET`.
 
 ## What it does not protect against
 
 - **The administrator of the server.** Whoever can read `.env` or use Docker on the machine can read everything.
 - **One project slowing down the others.** All projects share one Postgres server, its memory and its processor.
+- **Instructions hidden in data.** A document, a row or a memory can contain sentences that try to steer an AI agent. Give agents small permissions, and do not let them act on text from strangers without a person looking.
 - **Plain HTTP.** Without HTTPS passwords and keys can be read on the way.
 - **Backups on the server** are not encrypted. Copies in a bucket are, unless you turn it off.
 
 ## Before you use it for real
 
-1. Use HTTPS: `--domain` in the installer, your own reverse proxy, or the tunnel. Never publish port 8000 to the internet.
+1. Use HTTPS: `--domain` in the installer, or your own reverse proxy or tunnel. Never publish port 8000 to the internet.
 2. Turn on two-step sign-in for the root administrator and the team.
 3. Limit access to the panel to the addresses that need it.
 4. Fix everything the advisor of each project marks as critical.

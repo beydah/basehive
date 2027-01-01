@@ -4,6 +4,33 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+Knowledge bases, a memory for agents and queues, with fewer dependencies than before. Still a beta without an independent security audit.
+
+### Added
+
+- **Documents and search:** the template "Documents & search", a page to add Markdown, text, HTML and CSV files, and a search by words and by meaning that respects row policies. The page shows why each passage was found.
+- **Automatic vectors** for any table, with Gemini, OpenAI, Ollama or any compatible provider: in the background, with retries and a daily limit. In SQL: `basehive.embed_table`.
+- **Memory for agents:** the MCP tools `remember`, `recall` and `forget`; a page to read, correct and delete your own memory; analysis and review for a team, with its own permission and a trace of every look. Optional for the users of an app.
+- **Queues** with the commands of Supabase Queues (`pgmq` and `pgmq_public`) and a page for them.
+- `db.functions.invoke` for five built-in functions: `search`, `add-document`, `remember`, `recall`, `forget`.
+- **OpenAPI 3.1** at `/rest/v1/` and **`llms.txt`** for every project. Both need a key and show only what it can reach.
+- MCP tools `search_documents` and `add_document`.
+- Everybody on the team can create agent keys for themselves, within their own permissions.
+- Documentation: first app, documents, memory, queues, agents, API, architecture. Its examples run in the tests.
+
+### Changed
+
+- **Five dependencies:** PostgreSQL, pgvector, pgx, golang.org/x/crypto and the Geist typeface. WebSocket, certificates, index suggestions and icons are our own now. The app image is less than half as large.
+- **Built-in HTTPS no longer needs Caddy.** The installer moves an existing installation; by hand, see [Upgrading](docs/installation.md#upgrading).
+- Index suggestions also cover full-text, JSON and vector columns. They no longer estimate how much faster a query gets.
+
+### Removed
+
+- The Cloudflare tunnel inside the app container. Run `cloudflared` next to it: [how](docs/installation.md#cloudflare-tunnel). The access setting "Tunnel" becomes "Internal only".
+- The extension HypoPG.
+
 ## [0.1.0] - 2026-12-31
 
 First public version. It is a beta and has had no independent security audit; see [SECURITY.md](SECURITY.md).
@@ -25,5 +52,6 @@ First public version. It is a beta and has had no independent security audit; se
 - **Access settings** for the panel and the app API: anywhere, allowed IP addresses, inside the server, Cloudflare tunnel.
 - **Installation** with one script or one compose file, with optional automatic HTTPS. Images for x86 and ARM.
 
-[Unreleased]: https://github.com/beydah/basehive/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/beydah/basehive/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/beydah/basehive/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/beydah/basehive/releases/tag/v0.1.0

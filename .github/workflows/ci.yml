@@ -130,6 +130,19 @@ jobs:
         if: failure()
         run: docker compose logs --tail 200
 
+  protocols:
+    name: WebSocket and certificates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Autobahn test suite
+        run: sh tests/autobahn.sh
+      - name: Certificate from the test server of Let's Encrypt
+        run: sh tests/acme.sh
+
   installer:
     name: Installer
     runs-on: ubuntu-24.04
@@ -141,7 +154,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: shellcheck -S warning install.sh
+      - run: shellcheck -S warning install.sh tests/*.sh
       - name: Build the images under their published names
         run: |
           docker build -q -t ghcr.io/beydah/basehive:0.0.0-ci --build-arg VERSION=0.0.0-ci .

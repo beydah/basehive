@@ -18,14 +18,14 @@ A number that cannot be read is ignored and the default applies.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `BASEHIVE_PORT` | `127.0.0.1:8000` | Address and port on this machine. `8000` alone listens on every network interface; only do that behind a firewall. |
-| `COMPOSE_PROFILES` | empty | `https` also starts Caddy, which gets and renews certificates by itself. |
-| `BASEHIVE_DOMAIN` | `localhost` | The domain Caddy serves. `BASEHIVE_URL` must be `https://` plus this domain. |
+| `COMPOSE_FILE` | `docker-compose.yml` | `docker-compose.yml:compose.https.yml` turns on built-in HTTPS: ports 80 and 443, certificates from Let's Encrypt. Separate your own files with colons too. |
+| `BASEHIVE_DOMAIN` | none | The domain for built-in HTTPS. `BASEHIVE_URL` must be `https://` plus this domain. |
 
 ## Version and memory
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `BASEHIVE_VERSION` | `latest` | Version of both images, for example `0.1.0`. |
+| `BASEHIVE_VERSION` | `latest` | Version of both images, for example `0.2.0`. |
 | `BASEHIVE_APP_MEMORY` | `640m` | Memory limit of the app container. The Go runtime aims for `GOMEMLIMIT` (400 MiB); raise both together. |
 | `BASEHIVE_DB_MEMORY` | `1920m` | Memory limit of the database container. Postgres reserves 384 MB of it as a shared cache. |
 
@@ -57,7 +57,8 @@ Copies in an S3 bucket are set up in the panel: [backups.md](backups.md#copies-o
 | `BASEHIVE_ACCESS_DEFAULT` | empty | Who may connect until somebody saves access settings in the panel. Empty or `all`: anybody. `internal`: only requests from inside the server. Anything else: a list of IP addresses and ranges, separated by commas. |
 | `BASEHIVE_ACCESS_RESET` | empty | `1` ignores the saved access settings and lets everybody connect. See [Locked out](#locked-out). |
 | `BASEHIVE_IMPORT_HOSTS` | `.supabase.co,.supabase.com` | Hosts the panel may [import](import.md) databases from. A leading dot allows all names below it. |
-| `BASEHIVE_ALLOW_PRIVATE_HOSTS` | empty | `1` lets webhooks and email servers use addresses in private networks. Without it they are refused, so that nobody with access to a project can reach other machines next to the server. Turn it on only if you trust everybody who may edit projects. |
+| `BASEHIVE_AI_HOSTS` | empty | AI providers in the private network that projects may use, separated by commas: `ollama`, or `ollama:11434` for one port only. Also over plain `http`. See [documents.md](documents.md#with-a-model-on-your-own-server). |
+| `BASEHIVE_ALLOW_PRIVATE_HOSTS` | empty | `1` lets webhooks, email servers and AI providers use addresses in private networks. Without it they are refused, so that nobody with access to a project can reach other machines next to the server. Turn it on only if you trust everybody who may edit projects. |
 
 ### Who can connect
 
@@ -68,7 +69,6 @@ The **Server** page has two access settings: one for the panel, the management A
 | Anywhere | everybody; the panel still asks for a password and pauses after 5 wrong attempts from one address |
 | Allowed IPs | the addresses and ranges in the list |
 | Internal only | requests from the same Docker network or the server itself |
-| Tunnel | requests through the Cloudflare tunnel |
 
 How a request is judged:
 
@@ -76,7 +76,7 @@ How a request is judged:
 - It comes from a private address with proxy headers: the last address in `X-Forwarded-For` counts.
 - It comes from a public address: that address counts, whatever the headers say.
 
-So allow lists need a proxy, or a direct connection that keeps the address of the visitor. Some Docker setups (Docker Desktop, rootless Docker, IPv6 without an IPv6 network) replace it with a private one, and then **every visitor of a published port counts as internal**. Keep `BASEHIVE_PORT` on `127.0.0.1` and let the built-in HTTPS, your proxy or the tunnel face the internet.
+So allow lists need a proxy, or a direct connection that keeps the address of the visitor. Some Docker setups (Docker Desktop, rootless Docker, IPv6 without an IPv6 network) replace it with a private one, and then **every visitor of a published port counts as internal**. Keep `BASEHIVE_PORT` on `127.0.0.1` and let the built-in HTTPS or your proxy face the internet.
 
 `/health` always answers, for monitoring.
 
@@ -97,5 +97,7 @@ These have fixed values in `docker-compose.yml` and in the image. You only need 
 | `BASEHIVE_DB_PORT` | `5432` | Port of the database. |
 | `BASEHIVE_DATA_DIR` | `/data` | Folder for files and backups. |
 | `BASEHIVE_LISTEN` | `:8000` | Address the server listens on. The health check of the image expects port 8000. |
+| `BASEHIVE_HTTPS_DOMAIN` | empty | Domain for built-in HTTPS, set by `compose.https.yml`. The server then also listens on 8080 (for port 80) and 8443 (for port 443). |
+| `BASEHIVE_ACME_URL` | Let's Encrypt | Address of another certificate authority that speaks ACME. |
 
 Variables for tests and development are in [development.md](development.md#environment-variables).

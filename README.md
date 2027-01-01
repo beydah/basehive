@@ -13,7 +13,8 @@
 </p>
 <p align="center">
   <a href="https://beydah.github.io/basehive/"><b>Try the panel in your browser</b></a> ·
-  <a href="docs/installation.md">Installation</a> ·
+  <a href="docs/quickstart.md">First app</a> ·
+  <a href="docs/README.md">Documentation</a> ·
   <a href="docs/import.md">Move from Supabase</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -50,7 +51,19 @@ const { data } = await db.from("orders").select("id, total, order_items(quantity
 db.channel("orders").on("postgres_changes", { event: "INSERT", schema: "public", table: "orders" }, show).subscribe();
 ```
 
-Every project has its own database, users, keys, files, access rules and backups. None can see another.
+Every project has its own database, users, keys, files, access rules and backups. None can see another. [Build the first app in ten minutes.](docs/quickstart.md)
+
+## Use it for AI apps
+
+```js
+// Knowledge base: documents in, the passages that answer a question out, by words and by meaning
+await server.functions.invoke("add-document", { body: { title: "Help", source: "help.md", text } });
+const { data } = await db.functions.invoke("search", { body: { query: "How do I get my money back?", limit: 5 } });
+```
+
+- **[Documents and search](docs/documents.md):** vectors are made for you with Gemini, OpenAI or a model on your own server, and kept up to date when a row changes. Row policies decide who finds what.
+- **[Memory for agents](docs/memory.md):** what one agent learns about you, your other agents know too. You can read, correct and delete it; a team can review it, and every look leaves a trace.
+- **[Queues](docs/queues.md)** with the commands of Supabase Queues, for work that takes longer than a request.
 
 ## Why another one?
 
@@ -58,7 +71,7 @@ Supabase is excellent, and if you want all of it, use it. Running it yourself fo
 
 |                      | BaseHive                                                     | Self-hosted Supabase                              |
 | -------------------- | ------------------------------------------------------------ | ------------------------------------------------- |
-| Containers           | 2 however many projects, 3 with the built-in HTTPS           | [11][compose] for one project                     |
+| Containers           | 2 however many projects, HTTPS included                      | [11][compose] for one project                     |
 | Memory when idle     | about 160 MB with 6 projects                                 | [960 to 1,450 MiB][dreamhost] for one project     |
 | Memory it asks for   | 1 GB                                                         | [4 GB, 8 GB recommended][requirements]            |
 | Projects             | many per server, a new one takes under a second              | one per installation                              |
@@ -84,9 +97,10 @@ Checked in December 2026. How our numbers were measured: [docs/benchmarks.md](do
 - **Panel** in English and Turkish: spreadsheet-like table editor, SQL editor, schema diagram, visual policies, CSV and Excel import, ready-made schemas, logs, security and performance advisor with one-click fixes.
 - **Test copies**: clone a project with its data, try a migration there, compare the two and bring the change over.
 - **Backups** every night, before every deletion and on demand, with encrypted copies to any S3-compatible bucket. Restoring opens the backup as a new project, so nothing is overwritten.
-- **Automation**: scheduled jobs and signed webhooks with retries.
-- **AI agents**: an MCP server at `/mcp`. An agent key can be limited to one project, to reading, or to an expiry date.
-- **Safe defaults**: row level security on every new table, sign-up off, a separate Postgres role set for each project, and a database port that is never published. You can add two-step sign-in, an address allow list and a Cloudflare tunnel.
+- **AI**: a knowledge base with search by words and meaning, automatic vectors for any table, a memory for agents.
+- **Automation**: message queues, scheduled jobs and signed webhooks with retries.
+- **Agents**: an MCP server at `/mcp`. An agent key can be limited to one project, to reading, or to an expiry date. OpenAPI and `llms.txt` for everything else.
+- **Safe defaults**: row level security on every new table, sign-up off, a separate Postgres role set for each project, and a database port that is never published. You can add two-step sign-in and an address allow list.
 - **Sleeping projects**: a project nobody uses closes its connections and wakes up in about 0.1 seconds.
 
 ## Connect an agent
@@ -95,7 +109,7 @@ Checked in December 2026. How our numbers were measured: [docs/benchmarks.md](do
 claude mcp add --transport http basehive https://db.example.com/mcp --header "Authorization: Bearer bh_agent_..."
 ```
 
-Then ask for what you need: "Create a booking schema where two bookings can never overlap, with policies, and check the advisor." The agent works with the permissions of its key, risky changes can go to a test copy first, and everything it does is in the activity log. Any MCP client works.
+Then ask for what you need: "Create a booking schema where two bookings can never overlap, with policies, and check the advisor." The agent works with the permissions of its key, risky changes can go to a test copy first, and everything it does is in the activity log. Any MCP client works: [docs/agents.md](docs/agents.md).
 
 ## How it works
 
@@ -106,19 +120,23 @@ agents (MCP) ──┘    API, auth, files,  ├─ project B
                     realtime, jobs     └─ …                  Postgres 17, private network
 ```
 
-One Go binary serves the API, the panel and the MCP endpoint. It has [four direct dependencies](go.mod), and the panel is plain JavaScript without a build step. Queries run inside Postgres as the role of the person asking, so your policies are the last word, not application code.
+One Go binary serves the API, the panel, HTTPS and the MCP endpoint. There are [five dependencies](docs/architecture.md#five-dependencies) in all: PostgreSQL, pgvector, pgx, Go's crypto library and a typeface. The panel is plain JavaScript without a build step. Queries run inside Postgres as the role of the person asking, so your policies are the last word, not application code.
 
 ## Limits you should know
 
-- **Version 0.1 is a beta.** The API may still change, and there has been **no independent security audit yet**. Keep it behind HTTPS and an allow list, and do not make it the only home of data you cannot lose. See [SECURITY.md](SECURITY.md).
+- **Version 0.2 is a beta.** The API may still change, and there has been **no independent security audit yet**. Keep it behind HTTPS and an allow list, and do not make it the only home of data you cannot lose. See [SECURITY.md](SECURITY.md).
 - One server, one Postgres: no replication, no high availability, no point-in-time recovery.
-- Not supported: Edge Functions, GraphQL, SMS sign-in, anonymous users, SAML, image transformations, private realtime channels. Triggers on `auth.users` are not possible.
+- Not supported: your own Edge Functions, GraphQL, SMS sign-in, anonymous users, SAML, image transformations, private realtime channels. Triggers on `auth.users` are not possible.
 - Visitors who are not signed in can only read tables, unless you allow more with a policy template or `grant insert ... to anon`.
-- Only the `public` schema is reachable through the API.
+- Only the `public` schema is reachable through the API, plus the queues.
+- The AI parts have been tested with a stand-in for the providers and not yet in a large installation.
 
 ## Documentation
 
-[Installation](docs/installation.md) · [Configuration](docs/configuration.md) · [Sign-in and email](docs/sign-in.md) · [Backups](docs/backups.md) · [Move from Supabase](docs/import.md) · [Benchmarks](docs/benchmarks.md) · [Development](docs/development.md)
+**Set it up:** [Installation](docs/installation.md) · [Configuration](docs/configuration.md) · [Backups](docs/backups.md) · [Move from Supabase](docs/import.md)
+**Build with it:** [First app](docs/quickstart.md) · [Sign-in and email](docs/sign-in.md) · [Documents and search](docs/documents.md) · [Memory](docs/memory.md) · [Queues and jobs](docs/queues.md) · [Agents](docs/agents.md)
+**Look it up:** [API](docs/api.md) · [Management API](internal/app/guide.md) · [Benchmarks](docs/benchmarks.md)
+**Understand it:** [Architecture](docs/architecture.md) · [Security](SECURITY.md) · [Development](docs/development.md)
 
 ## Contributing
 

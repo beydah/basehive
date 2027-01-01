@@ -13,7 +13,7 @@ Thank you for helping. Bug reports, translations, documentation and code are all
 3. Add a test for a new behavior or a fixed bug.
 4. Update the documents if something changes for users, and add a line to `CHANGELOG.md` under "Unreleased".
 5. Texts in the panel need an entry in every language file; the tests tell you which ones are missing. If you do not speak a language, say so in the pull request.
-6. New dependencies need a good reason.
+6. BaseHive has [five dependencies](docs/architecture.md#five-dependencies) and stays there. A sixth one has to replace another or be worth a long discussion first.
 
 Compatibility matters: a request that works with the Supabase client should give the same answer here. If you change the data API, please also run the comparison with PostgREST.
 

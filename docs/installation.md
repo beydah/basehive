@@ -1,6 +1,6 @@
 # Installation
 
-BaseHive runs as two containers: the app (`basehive`) and its database (`basehive-db`). A third one, Caddy, is optional and provides HTTPS.
+BaseHive runs as two containers: the app (`basehive`) and its database (`basehive-db`). HTTPS with automatic certificates is built in and optional.
 
 ## What you need
 
@@ -43,6 +43,7 @@ The script never installs Docker and never changes an existing `.env`.
 ```sh
 mkdir basehive && cd basehive
 curl -fsSLO https://raw.githubusercontent.com/beydah/basehive/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/beydah/basehive/main/compose.https.yml
 curl -fsSL https://raw.githubusercontent.com/beydah/basehive/main/.env.example -o .env
 chmod 600 .env
 ```
@@ -52,7 +53,7 @@ Fill in `.env`:
 - `BASEHIVE_SECRET`: the output of `openssl rand -hex 32`
 - `BASEHIVE_ROOT_PASSWORD`: at least 12 characters
 - `BASEHIVE_URL`: the address people will use, for example `https://db.example.com`
-- for built-in HTTPS also `COMPOSE_PROFILES=https` and `BASEHIVE_DOMAIN=db.example.com`
+- for built-in HTTPS also `COMPOSE_FILE=docker-compose.yml:compose.https.yml` and `BASEHIVE_DOMAIN=db.example.com`
 
 Then start it:
 
@@ -61,6 +62,14 @@ docker compose up -d
 ```
 
 All settings are described in [configuration.md](configuration.md).
+
+## Built-in HTTPS
+
+With a domain BaseHive gets a certificate from [Let's Encrypt](https://letsencrypt.org) at the first start and renews it by itself. The domain must already point to the server, and ports 80 and 443 must reach it from the internet: port 80 is how Let's Encrypt checks that the domain is yours. Turning this on accepts its [terms of service](https://letsencrypt.org/repository/).
+
+Requests to port 80 are sent on to HTTPS. Certificates are kept in the volume `data`. If one cannot be fetched, `docker compose logs basehive` says why, and the next try comes after a growing pause.
+
+Only one name is served. For several domains or wildcard certificates use your own reverse proxy.
 
 ## First steps
 
@@ -78,7 +87,7 @@ ssh -L 8000:localhost:8000 user@server
 
 ## Behind your own reverse proxy
 
-Leave `COMPOSE_PROFILES` out, keep `BASEHIVE_PORT=127.0.0.1:8000` and set `BASEHIVE_URL` to the outside address. The proxy must
+Leave out `COMPOSE_FILE` and `BASEHIVE_DOMAIN`, keep `BASEHIVE_PORT=127.0.0.1:8000` and set `BASEHIVE_URL` to the outside address. The proxy must
 
 - keep the `Host` header,
 - set `X-Forwarded-Proto: https`,
@@ -107,7 +116,21 @@ If the proxy runs in Docker, or if you use a hosting panel that deploys compose 
 
 ## Cloudflare tunnel
 
-A tunnel needs no open ports. Create one in the Cloudflare dashboard, point its public host name at `http://localhost:8000`, and paste the token on the **Server** page under **Tunnel**. `cloudflared` is part of the image. Set `BASEHIVE_URL` to the public address. When the tunnel is connected you can restrict access to **Tunnel**, so that nothing else gets in.
+A tunnel needs no open ports. Create one in the Cloudflare dashboard, point its public host name at `http://basehive:8000`, and run `cloudflared` next to BaseHive with this `docker-compose.override.yml`:
+
+```yaml
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?missing in .env}
+```
+
+Put `TUNNEL_TOKEN=...` into `.env`, set `BASEHIVE_URL` to the public address and run `docker compose up -d`. The address of the visitor arrives in `X-Forwarded-For`, so allow lists keep working. Nothing else gets in, because no port is open.
+
+Version 0.1 had the tunnel inside the app container. When you upgrade, take the token from the Cloudflare dashboard and use the file above.
 
 ## Other apps on the same server
 
@@ -134,6 +157,8 @@ It fetches the current `docker-compose.yml` and the new images and restarts the 
 
 If `.env` contains `BASEHIVE_VERSION`, the installation stays on that version until you change the line.
 
+**From 0.1 with built-in HTTPS:** the separate Caddy container is no longer needed. The script changes the two lines in `.env` (the old file is kept as `.env.old`) and removes the container; the first start fetches a new certificate, which takes a few seconds.
+
 The database structure is updated at the first start of a new version. There is no way back to an older version other than restoring a backup.
 
 ## Removing it
@@ -149,7 +174,7 @@ docker compose down -v     # also deletes all projects, files AND the backups on
 | What you see | What to do |
 | --- | --- |
 | The app container restarts again and again | `docker compose logs basehive` names the setting that is wrong |
-| The browser warns about the certificate | the domain must already point to this server; see `docker compose logs caddy` |
+| The browser warns about the certificate | the domain must already point to this server, with ports 80 and 443 open; see `docker compose logs basehive` |
 | "No access from this connection" | the access settings exclude your address; see [Locked out](configuration.md#locked-out) |
 | The code of the authenticator app is lost | [Reset two-step sign-in](backups.md#lost-phone) |
 | `port is already allocated` | another program uses the port; change `BASEHIVE_PORT` and `BASEHIVE_URL` in `.env` |

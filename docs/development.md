@@ -6,13 +6,14 @@
 | --- | --- |
 | `cmd/basehive` | entry point: `serve`, `health`, `reset-2fa`, `decrypt` |
 | `internal/rest` | parser for the PostgREST query language and SQL builder |
-| `internal/app` | everything else: projects, team, sign-in, files, realtime, management API, jobs, webhooks, MCP, backups, import, tunnel |
+| `internal/app` | everything else: projects, team, sign-in, files, realtime, management API, jobs, webhooks, queues, vectors, memory, MCP, backups, import, certificates |
+| `internal/ws` | WebSocket server (RFC 6455) |
 | `internal/app/migrations` | system tables of a project |
 | `internal/app/control` | tables of the control database (projects, team, activity) |
 | `internal/app/panel` | the panel: plain JavaScript modules, no build step, no dependencies |
 | `internal/app/guide.md` | guide for agents, served at `/admin/v1/guide` |
 | `db` | the Postgres 17 image: roles, extensions, project template |
-| `tests` | tests against a running server, with the unmodified `@supabase/supabase-js` |
+| `tests` | tests against a running server, with the unmodified `@supabase/supabase-js`; also runs the examples in `docs` |
 | `demo` | the panel with recorded data, for the public demo |
 
 ## Run it locally
@@ -86,6 +87,22 @@ The role has a name that ends in `_api` because the database only lets such name
 
 In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of the `docker` commands, so that container paths stay as they are.
 
+## WebSocket and certificates
+
+Two parts that others usually take from a library are tested against the reference programs for them. Both need Docker and run in CI as well.
+
+The [Autobahn test suite](https://github.com/crossbario/autobahn-testsuite) sends about 300 correct and broken conversations to the WebSocket server:
+
+```sh
+sh tests/autobahn.sh
+```
+
+[Pebble](https://github.com/letsencrypt/pebble) is the test server of Let's Encrypt. It issues a certificate to the real code, which then has to renew it:
+
+```sh
+sh tests/acme.sh
+```
+
 ## Other checks
 
 These run for every pull request too:
@@ -113,7 +130,7 @@ For the server, in development only:
 | --- | --- |
 | `BASEHIVE_PANEL_DIR` | read the panel from this folder instead of the binary |
 | `BASEHIVE_OAUTH_TEST_URL` | send Google and GitHub sign-ins to this address instead |
-| `BASEHIVE_ALLOW_PRIVATE_HOSTS` | `1` allows webhooks and email servers in private networks; see [configuration.md](configuration.md#access) |
+| `BASEHIVE_ALLOW_PRIVATE_HOSTS` | `1` allows webhooks, email servers and AI providers in private networks; see [configuration.md](configuration.md#access) |
 
 For the tests:
 

@@ -137,7 +137,7 @@ Everything below is derived from this one value. It is in `.env` and nowhere els
 | Passwords of the database roles | renewed when both containers restart; nothing to do |
 | Signing keys of app sessions | access tokens stop working at once; apps get a new one with their refresh token |
 | Encryption of off-site copies | older copies need the old secret |
-| Encryption of stored credentials: key of the bucket, tunnel token, email password, client secrets of Google and GitHub | enter them again |
+| Encryption of stored credentials: key of the bucket, keys of AI providers, email password, client secrets of Google and GitHub | enter them again |
 | Encryption of webhook signing keys | delete the webhooks and add them again |
 | Encryption of the second sign-in step | use a recovery code, or [reset it](#lost-phone) |
 

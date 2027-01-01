@@ -1,0 +1,25 @@
+# BaseHive
+
+> A light, self-hosted backend on Postgres 17 that works with the unmodified Supabase client library. Many projects on one small server; one Go binary, one database container, a panel in English and Turkish, an MCP server for agents. MIT license, beta.
+
+- Install: `curl -fsSL https://raw.githubusercontent.com/beydah/basehive/main/install.sh | sh`
+- Client: `createClient("https://<server>/p/<project>", "bh_publishable_...")` from `@supabase/supabase-js`
+- Agents: MCP at `https://<server>/mcp` with an agent key; read the guide (`get_guide`) first
+
+## Docs
+
+- [Guide for agents and the management API](internal/app/guide.md): every endpoint, permissions, rules. Read this to build an app on BaseHive
+- [First app](docs/quickstart.md): table, policy, user, client code
+- [API](docs/api.md): addresses, keys, roles, built-in functions, OpenAPI, limits
+- [Documents and search](docs/documents.md): knowledge base, automatic vectors, search by words and meaning
+- [Memory for agents](docs/memory.md): remember, recall, forget; review in a team
+- [Queues and jobs](docs/queues.md): pgmq commands, scheduled jobs, webhooks
+- [Connect an agent](docs/agents.md): MCP, permissions, tools
+- [Sign-in and email](docs/sign-in.md), [Backups](docs/backups.md), [Move from Supabase](docs/import.md)
+- [Installation](docs/installation.md), [Configuration](docs/configuration.md)
+
+## Working on the code
+
+- [Architecture](docs/architecture.md): way of a request, roles, background work, dependencies
+- [Development](docs/development.md): run from source, tests, translations, releases
+- [Security](SECURITY.md): what is protected and what is not

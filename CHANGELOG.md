@@ -4,6 +4,10 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.1] - 2027-01-01
+
+Limits that hold, and that you can set. Please install this version if your panel or your app can be reached from the internet.
+
 ### Added
 
 - **Limits for emails:** how many emails one internet address and the whole project may ask for per hour is now a setting under **Sign-in & email**. Raise it where many people share a connection, such as in a café. The defaults stay 30 and 500.
@@ -144,7 +148,8 @@ First public version. It is a beta and has had no independent security audit; se
 - **Access settings** for the panel and the app API: anywhere, allowed IP addresses, inside the server, Cloudflare tunnel.
 - **Installation** with one script or one compose file, with optional automatic HTTPS. Images for x86 and ARM.
 
-[Unreleased]: https://github.com/beydah/basehive/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/beydah/basehive/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/beydah/basehive/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/beydah/basehive/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/beydah/basehive/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/beydah/basehive/compare/v0.3.0...v0.3.1

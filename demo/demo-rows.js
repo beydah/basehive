@@ -1,17 +1,5 @@
 // Rows of the browser demo, kept in memory: the part of the table API that the panel uses, changes, and simple SELECTs.
-import {
-  computed,
-  convert,
-  defaultValue,
-  isNumber,
-  now,
-  order,
-  pg,
-  plainText,
-  rank,
-  Refusal,
-  sqlText,
-} from "./demo-values.js";
+import { computed, convert, defaultValue, isNumber, now, order, pg, plainText, rank, Refusal, sqlText, quoteIdent } from "./demo-values.js";
 import { indexColumns, uniques } from "./demo-schema.js";
 
 export function tableOf(p, name) {
@@ -96,9 +84,17 @@ const UID = String.raw`\( SELECT auth\.uid\(\) AS uid\)`,
         return (r) => allowed.includes(r[m[1]]);
       },
     ],
+    // parts of a visible document
+    [
+      /^\(exists \(select 1 from public\.(\w+) (\w+) where \2\.(\w+) = (\w+)\)\)$/,
+      ({ m: [, other, , key, column], p, as }) => {
+        const keys = new Set(visibleRows(p, tableOf(p, other), as).map((r) => r[key]));
+        return (r) => keys.has(r[column]);
+      },
+    ],
     // rows that belong to a visible row, or to an own row, of another table
     [
-      new RegExp(`^\\((\\w+) IN \\( SELECT (\\w+)\\.(\\w+) FROM \\2(?: WHERE \\(\\2\\.(\\w+) = ${UID}\\))?\\)\\)$`),
+      new RegExp(`^\\((\\w+) IN \\( SELECT (\\w+)\\.(\\w+) FROM (?:public\\.)?\\2(?: WHERE \\(\\2\\.(\\w+) = ${UID}\\))?\\)\\)$`),
       ({ m: [, column, other, key, owner], p, as }) => {
         const rows = visibleRows(p, tableOf(p, other), as).filter((r) => !owner || r[owner] === as),
           keys = new Set(rows.map((r) => r[key]));
@@ -107,7 +103,7 @@ const UID = String.raw`\( SELECT auth\.uid\(\) AS uid\)`,
     ],
   ];
 /** The rows someone may see ("anon" or the id of a user). A policy the demo cannot read shows nothing. */
-function visibleRows(p, t, as) {
+export function visibleRows(p, t, as) {
   const rows = p.rows[t.name];
   if (!as) return rows;
   if (t.kind !== "table") {
@@ -524,20 +520,24 @@ export function plan(p, sql) {
 export function indexAdvice(p, sql) {
   const q = parse(p, sql);
   if (!q || q.t.kind !== "table") return null;
-  const before = scan(p, q),
+  const rows = p.rows[q.t.name],
+    before = scan(p, q),
     options = q.conditions.filter(indexable).map((x) => ({
       column: x.column,
-      cost: indexCost(p.rows[q.t.name].filter(x.test).length, pagesOf(p, q.t)),
+      finds: rows.filter(x.test).length,
     })),
-    best = options.sort((a, b) => a.cost - b.cost)[0],
-    helps = best?.cost < before.cost,
-    round = (x) => Number(x.toFixed(2));
+    best = options.sort((a, b) => a.finds - b.finds)[0],
+    helps = best && indexCost(best.finds, pagesOf(p, q.t)) < before.cost;
   return {
-    startup_cost_before: before.index ? 0.28 : 0,
-    startup_cost_after: helps || before.index ? 0.28 : 0,
-    total_cost_before: round(before.cost),
-    total_cost_after: round(helps ? best.cost : before.cost),
-    index_statements: helps ? [`CREATE INDEX ON public.${q.t.name} USING btree (${best.column})`] : [],
-    errors: [],
+    suggestions: helps
+      ? [
+          {
+            table: q.t.name,
+            reads: rows.length,
+            finds: best.finds,
+            sql: `create index on public.${quoteIdent(q.t.name)} (${quoteIdent(best.column)})`,
+          },
+        ]
+      : [],
   };
 }

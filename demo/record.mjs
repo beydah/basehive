@@ -252,8 +252,9 @@ async function recordProject(ref) {
     const explain = "explain (analyze, buffers) " + sql;
     out.sql[sql] = await run(sql);
     out.sql[explain] = await run(explain);
-    const advice = await a.post("/advisor/index", { sql });
-    if (!advice.errors?.length) out.advice[sql] = advice;
+    out.advice[sql] = await a.post("/advisor/index", { sql }).catch((e) => {
+      if (!/42501/.test(e.message)) throw e;
+    });
   }
   return out;
 }

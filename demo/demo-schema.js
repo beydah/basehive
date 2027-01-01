@@ -127,7 +127,7 @@ const SHORT = Object.fromEntries(
   Object.entries({ ...TYPES, int: null, decimal: null }).map(([short, name]) => [name, short]),
 );
 const KNOWN =
-  /^(text|bigint|integer|smallint|numeric|double precision|real|boolean|date|uuid|jsonb?|bytea|interval|inet)$/;
+  /^(text|bigint|integer|smallint|numeric|double precision|real|boolean|date|uuid|jsonb?|bytea|interval|inet|tsvector)$/;
 /** Reads a type: what schema.tables[].columns[] says about it. */
 function typeOf(c, p) {
   let name;
@@ -382,7 +382,7 @@ function column(c, p, t) {
       x.nullable = false;
     } else if (c.take("generated always as")) {
       const text = c.group();
-      if (!/^\w+( \* \w+)+$/.test(text)) throw new Unsupported(`generated as ${text}`);
+      if (x.type !== "tsvector" && !/^\w+( \* \w+)+$/.test(text)) throw new Unsupported(`generated as ${text}`);
       x.default = `(${text})`;
       x.generated = true;
       c.need("stored");
@@ -624,7 +624,7 @@ function createIndex(c, p, isUnique = false) {
     if (again) return c.rest();
     throw pg("42P07", `relation "${name}" already exists`);
   }
-  if (method === "gin" && !/ /.test(columns[0]) && !first.array && !/^jsonb/.test(first.type))
+  if (method === "gin" && !/ /.test(columns[0]) && !first.array && !/^(jsonb|tsvector)/.test(first.type))
     throw pg("42704", `data type ${first.type} has no default operator class for access method "gin"`);
   if ((/trgm/.test(columns[0]) && first.type !== "text") || (method === "hnsw" && first.udt !== "vector"))
     throw pg("42804", `operator class "${columns[0].split(" ").at(-1)}" does not accept data type ${first.type}`);
@@ -913,6 +913,15 @@ function insert(c, p, tools) {
   return sets.length;
 }
 const nothing = (c) => c.rest();
+/** The call at the end of the template for documents: the column gets its vectors automatically (demo-ai.js). */
+function fillWithVectors(c, p) {
+  const [name, columns, target] = c.parts().map(unquoted);
+  columnOf(tableOf(p, name), target);
+  p.vectors = [
+    ...(p.vectors ?? []),
+    { id: crypto.randomUUID(), table: name, columns: columns.slice(1, -1).split(","), target },
+  ];
+}
 
 const STATEMENTS = [
   ["create table", createTable],
@@ -937,6 +946,7 @@ const STATEMENTS = [
   ["drop function", dropFunction],
   ["truncate table", truncate],
   ["comment on", comment],
+  ["select basehive . embed_table", fillWithVectors],
   ["insert into", insert],
   // who may call or read something is not shown in the panel
   ["grant", nothing],
@@ -955,7 +965,7 @@ function polish(p, before, twin) {
   for (const f of p.schema.functions)
     if (!before.functions.some(same(f))) Object.assign(f, twin.functions.find(same(f)));
 }
-const KEPT = ["schema", "rows", "visible", "next", "openViews"];
+const KEPT = ["schema", "rows", "visible", "next", "openViews", "vectors"];
 /**
  * Runs statements in a project: all of them or none. Returns [command, rows] for each.
  * tools: insert(table, values); twin: the structure of a project where the same migration was applied.

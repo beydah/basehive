@@ -61,12 +61,27 @@ export function defaultValue(c) {
   if (quoted === undefined) return convert(c, d.replace(/^\((.*)\)$/, "$1"));
   return c.array ? quoted.slice(1, -1).split(",").filter(Boolean) : isJson(c) ? JSON.parse(quoted) : convert(c, quoted);
 }
-/** The value of a generated column; the demo knows products of columns. */
-export const computed = (t, c, r) =>
-  convert(
-    c,
-    t.columns.filter((x) => new RegExp(`\\b${x.name}\\b`).test(c.default)).reduce((a, x) => a * Number(r[x.name]), 1),
-  );
+/** The value of a generated column; the demo knows products of columns and the words of texts. */
+export function computed(t, c, r) {
+  const from = t.columns.filter((x) => x !== c && new RegExp(`\\b${x.name}\\b`).test(c.default));
+  if (c.type !== "tsvector")
+    return convert(
+      c,
+      from.reduce((a, x) => a * Number(r[x.name]), 1),
+    );
+  const places = {};
+  (
+    from
+      .map((x) => r[x.name])
+      .join(" ")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  ).forEach((w, i) => (places[w] ??= []).push(i + 1));
+  return Object.keys(places)
+    .sort()
+    .map((w) => `'${w}':${places[w]}`)
+    .join(" ");
+}
 export const plainText = (v) => (typeof v === "object" ? JSON.stringify(v) : String(v));
 /** What values are compared by: numbers, moments, the order of an enum or text. */
 export const rank = (c, v) =>

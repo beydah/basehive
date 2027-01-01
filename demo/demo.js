@@ -1,5 +1,6 @@
 // The browser demo of the panel. It runs before the panel and answers every request to the server from recorded data
 // (data/*.json, see record.mjs). Tables, rows and keys can be changed in memory; a reload brings back the recorded state.
+import { addKnowledge, aiRoutes } from "./demo-ai.js";
 import { advisor, difference, typescript } from "./demo-reports.js";
 import {
   atomic,
@@ -32,38 +33,30 @@ const read = (store, k) => {
     return null;
   }
 };
-const TEXTS = {
-  en: {
-    about: "BaseHive is a self-hosted backend on Postgres. This demo runs on sample data; nothing is stored.",
-    link: "BaseHive on GitHub",
-    close: "Close",
-    write:
-      "This needs a real server. In the demo you can change tables, rows and keys. Install BaseHive to try the rest.",
-    sql: "The demo runs simple SELECTs on one table. Install BaseHive to run this one.",
-    schema: "The demo knows the SQL of the panel's own dialogs and templates. Install BaseHive to run this one.",
-    failed: "The demo data could not be loaded. Check your connection and reload the page.",
-  },
-  tr: {
-    about:
-      "BaseHive, kendi sunucunda çalışan Postgres tabanlı bir arka uçtur. Bu demo örnek verilerle çalışır; hiçbir şey kaydedilmez.",
-    link: "GitHub'da BaseHive",
-    close: "Kapat",
-    write:
-      "Bunun için gerçek bir sunucu gerekir. Demoda tabloları, satırları ve anahtarları değiştirebilirsin. Gerisi için BaseHive'ı kur.",
-    sql: "Demo, tek tablodan okuyan basit SELECT sorgularını çalıştırır. Bunu çalıştırmak için BaseHive'ı kur.",
-    schema: "Demo, panelin kendi pencerelerinin ve şablonlarının SQL'ini bilir. Bunu çalıştırmak için BaseHive'ı kur.",
-    failed: "Demo verileri yüklenemedi. Bağlantını denetleyip sayfayı yenile.",
-  },
+const text = {
+  about: "BaseHive is a self-hosted backend on Postgres. This demo runs on sample data; nothing is stored.",
+  link: "BaseHive on GitHub",
+  close: "Close",
+  write:
+    "This needs a real server. In the demo you can change tables, rows, keys, documents, memory and queues. Install BaseHive to try the rest.",
+  sql: "The demo runs simple SELECTs on one table. Install BaseHive to run this one.",
+  schema: "The demo knows the SQL of the panel's own dialogs and templates. Install BaseHive to run this one.",
+  failed: "The demo data could not be loaded. Check your connection and reload the page.",
 };
-// the same choice as in i18n.js of the panel
-const text =
-  TEXTS[
-    [read(localStorage, "basehive.lang"), ...navigator.languages.map((x) => x.split("-")[0])].find((x) => x in TEXTS) ??
-      "en"
-  ];
+const TRANSLATIONS = ["tr"],
+  // the same choice as in i18n.js of the panel
+  language = [read(localStorage, "basehive.lang"), ...navigator.languages.map((x) => x.split("-")[0])].find(
+    (x) => x === "en" || TRANSLATIONS.includes(x),
+  ),
+  translated =
+    language && language !== "en"
+      ? load(new URL(`demo-${language}.json`, import.meta.url))
+          .then((r) => r.json())
+          .then((t) => Object.assign(text, t))
+          .catch(console.error)
+      : Promise.resolve();
 
-const NOTES = new Set([text.write, text.sql, text.schema]),
-  refuse = (note) => new Refusal(400, "demo", note),
+const refuse = (note) => new Refusal(400, "demo", note),
   notFound = () => new Refusal(404, "not_found", "Record not found");
 
 // ---- recorded data ----
@@ -92,7 +85,8 @@ const file = async (name) => {
 let shift;
 const server = file("server").then(({ end, answers }) => {
   shift = Math.floor((Date.now() - LOCAL - end) / DAY);
-  return move(answers, shift);
+  move(answers, shift);
+  return answers;
 });
 const projects = new Map();
 /** Loads a project when it is opened for the first time and keeps its changes until the page is closed. */
@@ -126,6 +120,13 @@ function project(ref) {
         );
         p.answers = new Map(Object.entries(p.sql).map(([k, v]) => [plain(k), v]));
         p.advices = new Map(Object.entries(p.advice).map(([k, v]) => [plain(k), v]));
+        const answers = await server;
+        await addKnowledge(p, {
+          rag: await (await load(new URL("./templates/rag.sql", import.meta.url))).text(),
+          run: (sql) => run(p, sql, { insert: () => {} }),
+          members: answers["/members"],
+          me: answers["/me"],
+        });
         fillLog(p);
         return p;
       })(),
@@ -605,7 +606,13 @@ const DELETE = {
   "/queries/:": removeFrom("/queries"),
   "/backups/:": removeFrom("/backups", "backup.delete"),
 };
-const ROUTES = { GET, POST, DELETE };
+const AI = aiRoutes(note, async () => (await server)["/me"]),
+  ROUTES = {
+    ...AI,
+    GET: { ...GET, ...AI.GET },
+    POST: { ...POST, ...AI.POST },
+    DELETE: { ...DELETE, ...AI.DELETE },
+  };
 function find(routes = {}, path) {
   const parts = path.split("/");
   for (const [pattern, answer] of Object.entries(routes)) {
@@ -634,6 +641,12 @@ async function answerServer(path, { method, query, body }) {
   if (agent) return revokeKey(null, agent);
   if (method === "POST" && path === "/agents")
     return createKey(body.project ? await project(body.project) : null, { ...body, kind: "agent" });
+  const member = method === "PATCH" && answers["/members"].find((x) => path === "/members/" + x.id);
+  if (member && Object.keys(body).join() === "memory_review") {
+    member.memory_review = body.memory_review;
+    await note(null, "member.update", member.email, { memory_review: body.memory_review });
+    return { ok: true };
+  }
   if (method !== "GET") throw refuse(text.write);
   if (path === "/projects/stats")
     return answers[path].map((x) => {
@@ -657,6 +670,7 @@ async function answer(url, { method = "GET", body, headers, signal } = {}) {
       headers: new Headers(headers),
       body: typeof body === "string" ? JSON.parse(body) : body,
     };
+  await translated;
   let r;
   try {
     r = await (inProject
@@ -748,7 +762,7 @@ document.adoptedStyleSheets.push(style);
 /** What the demo cannot do is no error: its notes lose the red look that the panel gives to every refusal. */
 function calmNotes() {
   for (const x of document.querySelectorAll(".notice.bad, #toasts > .bad, .demo-note")) {
-    const ours = NOTES.has(x.textContent.trim());
+    const ours = [text.write, text.sql, text.schema].includes(x.textContent.trim());
     if (ours === x.classList.contains("demo-note")) continue;
     x.classList.toggle("bad", !ours); // a dialog uses the same box again for a real error
     x.classList.toggle("info", ours);
@@ -760,6 +774,7 @@ new MutationObserver(calmNotes).observe(document.body, { childList: true, subtre
 
 // ---- banner ----
 if (read(sessionStorage, "basehive.demo") !== "closed") {
+  await translated;
   const bar = document.createElement("aside"),
     about = document.createElement("span"),
     link = document.createElement("a"),

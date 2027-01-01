@@ -555,7 +555,7 @@ const member = (name, email, projects, days, seen, extra = {}) => ({
   ...extra,
 });
 export const MEMBERS = [
-  member("Alex Rowan", "alex@example.com", {}, 118, 6, { admin: true, second_factor: true }),
+  member("Alex Rowan", "alex@example.com", {}, 118, 6, { admin: true, second_factor: true, memory_review: true }),
   member("Charlie Birch", "charlie@example.com", { "demo-shop": "developer", "demo-shop-test": "owner" }, 95, 21),
   member("Jamie Elm", "jamie@example.com", { "demo-shop": "viewer" }, 60, 170),
   member("Morgan Ash", "morgan@example.com", { "demo-shop-test": "developer" }, 2, null, {

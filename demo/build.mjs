@@ -15,7 +15,7 @@ const files = (dir) =>
     .sort();
 
 // Like on the server the folder name contains a hash: after an update nobody gets a mix of old and new files.
-const scripts = readdirSync(here).filter((x) => /^demo.*\.js$/.test(x)),
+const scripts = readdirSync(here).filter((x) => /^demo.*\.js(on)?$/.test(x)),
   hash = createHash("sha256");
 for (const f of [...files(panel), ...scripts.map((x) => join(here, x)), ...files(join(here, "data"))])
   hash.update(readFileSync(f));

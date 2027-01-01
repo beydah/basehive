@@ -1,5 +1,6 @@
-# HTTPS with automatic certificates from Let's Encrypt. Needs two lines in .env:
+# HTTPS with automatic certificates from Let's Encrypt. Needs three lines in .env:
 #   COMPOSE_FILE=docker-compose.yml:compose.https.yml
+#   COMPOSE_PATH_SEPARATOR=:
 #   BASEHIVE_DOMAIN=db.example.com
 services:
   basehive:

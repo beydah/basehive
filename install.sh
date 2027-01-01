@@ -85,6 +85,7 @@ write_env() (
       BASEHIVE_PORT=*) line="BASEHIVE_PORT=127.0.0.1:$port" ;;
       BASEHIVE_URL=*) if [ -n "$domain" ]; then line="BASEHIVE_URL=https://$domain"; else line="BASEHIVE_URL=http://localhost:$port"; fi ;;
       '#COMPOSE_FILE='*) [ -z "$domain" ] || line="COMPOSE_FILE=docker-compose.yml:compose.https.yml" ;;
+      '#COMPOSE_PATH_SEPARATOR='*) [ -z "$domain" ] || line="COMPOSE_PATH_SEPARATOR=:" ;;
       '#BASEHIVE_DOMAIN='*) [ -z "$domain" ] || line="BASEHIVE_DOMAIN=$domain" ;;
       '#BASEHIVE_VERSION='*) [ -z "$pinned" ] || line="BASEHIVE_VERSION=$pinned" ;;
     esac
@@ -101,7 +102,12 @@ leave_caddy() {
   (
     umask 077
     cp .env .env.old
-    sed 's/^COMPOSE_PROFILES=https.*/COMPOSE_FILE=docker-compose.yml:compose.https.yml/' .env.old >.env.new
+    while IFS= read -r line || [ -n "$line" ]; do
+      case $line in
+        COMPOSE_PROFILES=https*) printf '%s\n' "COMPOSE_FILE=docker-compose.yml:compose.https.yml" "COMPOSE_PATH_SEPARATOR=:" ;;
+        *) printf '%s\n' "$line" ;;
+      esac
+    done <.env.old >.env.new
     mv .env.new .env
   )
 }

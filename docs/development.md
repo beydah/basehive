@@ -166,7 +166,7 @@ A new text in the panel goes through `msg("...")`, written out where it is used,
 ## Rules of the code
 
 - SQL: names are looked up in the schema cache and quoted, values travel as `$1` parameters. Never build SQL by joining text from a request.
-- The system role does not write to tables owned by the admin role of the project: a trigger there would run with system rights.
+- The system role never meets code of a project. It does not write to tables of the project, its connections and `security definer` functions have the search path `pg_catalog, pg_temp`, and users are deleted as `basehive_remover`. `boundary.test.mjs` tries the ways around this; add yours.
 - Files in `migrations` and `control` that were released are never changed. Add a new numbered file.
 - Every structure change made in the panel is stored as a named migration.
 - The panel sets text with `textContent` only. No `innerHTML`, no inline scripts or styles, no browser dialogs; the content security policy blocks most of it, and `panel.test.mjs` checks the rest.
@@ -176,7 +176,7 @@ A new text in the panel goes through `msg("...")`, written out where it is used,
 ## Releasing
 
 1. Move the entries in `CHANGELOG.md` below a heading with the version and the date.
-2. Tag the commit: `git tag v0.1.0 && git push origin v0.1.0`.
+2. Tag the commit: `git tag v0.2.0 && git push origin v0.2.0`.
 
 The release workflow runs all checks, publishes the images for x86 and ARM, and creates the GitHub release with the text from the changelog. Afterwards try `docker pull ghcr.io/beydah/basehive` and `docker pull ghcr.io/beydah/basehive-db` without being signed in.
 

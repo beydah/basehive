@@ -26,6 +26,16 @@ Knowledge bases, a memory for agents and queues, with fewer dependencies than be
 - **Built-in HTTPS no longer needs Caddy.** The installer moves an existing installation; by hand, see [Upgrading](docs/installation.md#upgrading).
 - Index suggestions also cover full-text, JSON and vector columns. They no longer estimate how much faster a query gets.
 
+### Security
+
+- Somebody who may change the structure of a project could run code with the rights of the system role, and so read password hashes, API key hashes and statistics of the whole server: with functions that have the name of a built-in one, with types in the temporary schema, or with triggers that run when a user is deleted. Found in our own review. **Please upgrade, above all if several people or agents work on your server.**
+- Casts with their own function (`create cast ... with function`) are refused; existing ones are dropped at the first start.
+
+### Fixed
+
+- Schemas that a project created itself were missing after a restore, which made it fail.
+- The installer could not turn on HTTPS on Windows.
+
 ### Removed
 
 - The Cloudflare tunnel inside the app container. Run `cloudflared` next to it: [how](docs/installation.md#cloudflare-tunnel). The access setting "Tunnel" becomes "Internal only".

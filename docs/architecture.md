@@ -33,7 +33,7 @@ A project that nobody uses closes its connections. The next request opens them a
 | `auth`, `storage`, `realtime`, `cron`, `pgmq` | the system | read some of it and call the functions |
 | `basehive` | the system | call `basehive.embed_table`; the rest is closed |
 
-Because the system tables belong to another role, a migration or an agent cannot break sign-in or read password hashes. This is also why triggers on `auth.users` are not possible: they would run with rights you do not have.
+Because the system tables belong to another role, a migration or an agent cannot break sign-in or read password hashes. In return the system role never runs code of the project: it only finds built-in functions, and what the project owns is loaded, changed and deleted over connections with the rights of the project. That is why casts with your own functions are not possible. This is also why triggers on `auth.users` are not possible: they would run with rights you do not have.
 
 ## Background work
 
@@ -51,7 +51,7 @@ Webhooks, emails, vectors and file deletion follow the same pattern: a trigger o
 
 Not counted: Go and its standard library, the Linux base images, five small modules that pgx brings along (pgpassfile, pgservicefile, puddle, x/sync, x/text), and the tools that only the tests use. Everything else is written here: the query language, sign-in, WebSocket, realtime, certificates, S3 client, MCP server, the panel with its editor, charts and icons. The WebSocket server passes the [Autobahn test suite](development.md#websocket-and-certificates).
 
-The price is more code of our own to maintain. We think it is worth it for a server that holds other people's data: one binary, a dozen licenses less, and no package that changes overnight.
+The price is more code of our own to maintain. We think it is worth it for a server that holds other people's data: one binary, fewer licenses to follow, and no package that changes overnight.
 
 ## Decisions you may wonder about
 

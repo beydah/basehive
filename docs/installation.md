@@ -34,7 +34,7 @@ The script checks Docker, downloads `docker-compose.yml` of the latest release i
 | `--version VERSION` | install this version instead of the latest release |
 | `--no-start` | write the files, but do not start anything |
 
-The script never installs Docker and never changes an existing `.env`.
+The script never installs Docker. It leaves an existing `.env` as it is, so `--domain` and `--port` only count for a new installation; the one exception is the [upgrade from 0.1](#upgrading). To turn on HTTPS later, set `BASEHIVE_URL` and the three lines under "Built-in HTTPS" in `.env` and run `docker compose up -d`.
 
 **Keep a copy of `.env` in a safe place outside the server.** You need `BASEHIVE_SECRET` to open encrypted backups; see [backups.md](backups.md#what-basehive_secret-protects).
 
@@ -53,7 +53,7 @@ Fill in `.env`:
 - `BASEHIVE_SECRET`: the output of `openssl rand -hex 32`
 - `BASEHIVE_ROOT_PASSWORD`: at least 12 characters
 - `BASEHIVE_URL`: the address people will use, for example `https://db.example.com`
-- for built-in HTTPS also `COMPOSE_FILE=docker-compose.yml:compose.https.yml` and `BASEHIVE_DOMAIN=db.example.com`
+- for built-in HTTPS also the three lines under "Built-in HTTPS", with your domain
 
 Then start it:
 
@@ -130,7 +130,7 @@ services:
 
 Put `TUNNEL_TOKEN=...` into `.env`, set `BASEHIVE_URL` to the public address and run `docker compose up -d`. The address of the visitor arrives in `X-Forwarded-For`, so allow lists keep working. Nothing else gets in, because no port is open.
 
-Version 0.1 had the tunnel inside the app container. When you upgrade, take the token from the Cloudflare dashboard and use the file above.
+Version 0.1 had the tunnel inside the app container. **Before you upgrade**, change every access setting "Tunnel", on the Server page and in the projects, to "Anywhere" or "Allowed IPs". The upgrade turns it into "Internal only", which refuses everybody who comes through `cloudflared`. Then take the token from the Cloudflare dashboard and use the file above. If you are locked out already, see [Locked out](configuration.md#locked-out).
 
 ## Other apps on the same server
 
@@ -147,17 +147,17 @@ networks:
 
 ## Upgrading
 
-Take a backup, then run the script again:
+First copy the two volumes as described in [Moving to another server](backups.md#moving-to-another-server): this is the one backup that holds everything, also the team and the settings. Then run the script again, with the same `--dir` if you used one:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/beydah/basehive/main/install.sh | sh
 ```
 
-It fetches the current `docker-compose.yml` and the new images and restarts the containers. Data and `.env` stay as they are. If you had changed `docker-compose.yml`, your version is kept as `docker-compose.yml.old`; put your own changes into `docker-compose.override.yml` instead, which the script does not touch.
+It fetches the current `docker-compose.yml` and the new images and restarts the containers. Data and `.env` stay as they are. If you had changed `docker-compose.yml`, your version is kept as `docker-compose.yml.old`; put your own changes into `docker-compose.override.yml` instead, which the script does not touch. If `.env` has a line `COMPOSE_FILE`, add `:docker-compose.override.yml` to the end of it, otherwise Docker does not read that file.
 
 If `.env` contains `BASEHIVE_VERSION`, the installation stays on that version until you change the line.
 
-**From 0.1 with built-in HTTPS:** the separate Caddy container is no longer needed. The script changes the two lines in `.env` (the old file is kept as `.env.old`) and removes the container; the first start fetches a new certificate, which takes a few seconds.
+**From 0.1 with built-in HTTPS:** the separate Caddy container is no longer needed. The script replaces `COMPOSE_PROFILES=https` in `.env` by `COMPOSE_FILE=docker-compose.yml:compose.https.yml` and `COMPOSE_PATH_SEPARATOR=:` (the old file is kept as `.env.old`) and removes the container. The first start fetches a new certificate, which takes a few seconds. By hand: make the same change, download the new `docker-compose.yml` and `compose.https.yml`, and run `docker compose pull && docker compose up -d --remove-orphans`.
 
 The database structure is updated at the first start of a new version. There is no way back to an older version other than restoring a backup.
 

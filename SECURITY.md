@@ -17,6 +17,7 @@ BaseHive is a beta. Its security has been tested by its author and by automated 
 **Between projects**
 
 - Every project has its own database and four Postgres login roles that can only connect to that database.
+- SQL and functions of a project run with the rights of the project only. The system role, which owns users, keys and the memory of agents, uses built-in functions alone; [a test](tests/boundary.test.mjs) tries the known ways around that.
 - Every project has its own signing key and API keys. A key or session of one project does not work in another.
 
 **Between the people of an app**
@@ -38,7 +39,7 @@ BaseHive is a beta. Its security has been tested by its author and by automated 
 
 - A search runs with the rights of the person who asks; row policies apply inside it.
 - Texts go to an AI provider only after somebody has set one for the project, and never with Ollama on your own server.
-- The memory of agents is closed to the SQL editor, to API keys and to other project roles. Seeing that of others needs a permission that agents cannot get, and every look is logged and shown to the person. See [docs/memory.md](docs/memory.md#review-in-a-team).
+- The memory of agents is closed to the SQL editor, to API keys and to other project roles. Seeing that of others needs a permission that agents cannot get, and every look is logged; members of the team see who looked at theirs. See [docs/memory.md](docs/memory.md#review-in-a-team).
 
 **Server**
 

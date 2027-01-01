@@ -15,7 +15,7 @@ Backups live in the Docker volume `basehive_data`:
 | `.../extras.json`, `.../project.json` | installed extensions; name and address of the project |
 | `/data/control-backups/` | nightly dump of the project list, the team, the settings and the activity log; the last 14 are kept |
 
-A project backup holds tables, policies, functions, app users with their passwords, API keys, scheduled jobs, webhooks and files. It does **not** hold what belongs to the server: the sign-in settings and limits of the project, the team and agent keys.
+A project backup holds tables, policies, functions, app users with their passwords, API keys, scheduled jobs, webhooks and files. It does **not** hold what belongs to the server: the sign-in and AI settings and the limits of the project, the team and agent keys.
 
 Back up by hand on the page **Database > Backups** of the project, or through the API:
 
@@ -48,7 +48,7 @@ When you save, a small test file is written, read, listed and deleted. If one of
 
 - Copies are sent right after a backup. What failed is tried again every hour, for backups of the last 14 days. The state is shown on the same page.
 - **Encryption** is on by default (AES-256-GCM). The key is derived from `BASEHIVE_SECRET`, so an encrypted copy can only be opened with the secret of the server that made it. Keep the secret in another place than the bucket.
-- Nightly copies are deleted from the bucket after 30 days (you can change this), but never the newest three of a project. Other copies stay until you delete them.
+- Nightly copies, and those of the control database, are deleted from the bucket after 30 days (you can change this), but never the newest three. Copies made by hand or before a deletion stay until you delete them.
 - Objects are named `<folder>/projects/<address>-<id>/<backup>.tar.enc` and `<folder>/control/<time>.dump.enc`, without `.enc` if encryption is off.
 
 To look into an encrypted copy without restoring it, download it and decrypt it with the secret of this server:
@@ -65,9 +65,9 @@ The key of the bucket can delete copies. If you want protection against somebody
 
 1. **Database > Backups**, choose a backup, **Restore as a new project**.
 2. Check the data in the new project. Scheduled jobs and webhooks are off there.
-3. If it is right, open the original project, **Project settings > General > Swap addresses**, and pick the restored one. Apps now reach the restored data at the old address; the broken state stays at the other one.
+3. If it is right, open the original project, **Project settings > General > Swap addresses**, and pick the restored one. Apps now reach the restored data at the old address; the damaged project keeps running at the address of the restored one.
 
-The sign-in settings, the team, the agent keys and all project settings stay with the address. If only one of the two projects had its own access setting, both have it afterwards, so that nothing opens up by accident. API keys belong to the data: the live address accepts the keys that existed when the backup was made.
+The sign-in and AI settings, the team, the agent keys and all project settings stay with the address. Messages in [queues](queues.md) come back as they were at the time of the backup: look at them before you swap, so that nothing is done twice. If only one of the two projects had its own access setting, both have it afterwards, so that nothing opens up by accident. API keys belong to the data: the live address accepts the keys that existed when the backup was made.
 
 The same through the API. The agent key must work in all projects and have the permissions `projects`, `backup`, `users` and `keys`:
 
@@ -99,7 +99,7 @@ As long as `basehive_data` exists, nothing else is needed:
 
 1. Start BaseHive with an empty database volume and the same `.env`.
 2. **New project > From a backup > Backups found on disk** lists what it finds. Open the newest backup of each project at its old address.
-3. Enter the sign-in settings again, invite the team again and create new agent keys.
+3. Enter the sign-in and AI settings again, invite the team again and create new agent keys.
 
 After a restore from the bucket, from a file or from the disk, delete the webhooks and add them again: the new project cannot read their signing keys. The same is true for copies of a project.
 

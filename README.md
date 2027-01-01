@@ -99,7 +99,7 @@ Checked in December 2026. How our numbers were measured: [docs/benchmarks.md](do
 - **Backups** every night, before every deletion and on demand, with encrypted copies to any S3-compatible bucket. Restoring opens the backup as a new project, so nothing is overwritten.
 - **AI**: a knowledge base with search by words and meaning, automatic vectors for any table, a memory for agents.
 - **Automation**: message queues, scheduled jobs and signed webhooks with retries.
-- **Agents**: an MCP server at `/mcp`. An agent key can be limited to one project, to reading, or to an expiry date. OpenAPI and `llms.txt` for everything else.
+- **Agents**: an MCP server (Model Context Protocol, the common way AI tools call other programs) at `/mcp`. An agent key can be limited to one project, to reading, or to an expiry date. OpenAPI and `llms.txt` for everything else.
 - **Safe defaults**: row level security on every new table, sign-up off, a separate Postgres role set for each project, and a database port that is never published. You can add two-step sign-in and an address allow list.
 - **Sleeping projects**: a project nobody uses closes its connections and wakes up in about 0.1 seconds.
 
@@ -109,7 +109,7 @@ Checked in December 2026. How our numbers were measured: [docs/benchmarks.md](do
 claude mcp add --transport http basehive https://db.example.com/mcp --header "Authorization: Bearer bh_agent_..."
 ```
 
-Then ask for what you need: "Create a booking schema where two bookings can never overlap, with policies, and check the advisor." The agent works with the permissions of its key, risky changes can go to a test copy first, and everything it does is in the activity log. Any MCP client works: [docs/agents.md](docs/agents.md).
+Then ask for what you need: "Create a booking schema where two bookings can never overlap, with policies, and check the advisor." The agent works with the permissions of its key, with a key for all projects risky changes can go to a test copy first, and everything it does is in the activity log. Any MCP client works: [docs/agents.md](docs/agents.md).
 
 ## How it works
 

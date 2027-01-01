@@ -4,7 +4,7 @@ You build the data side of a small to-do app: a table, a rule that everybody see
 
 ## 1. Create a project
 
-Sign in to the panel, choose **New project**, call it `Todo` and leave the template empty. After a second you are on its home page. The address of the project ends in `/p/todo`.
+Sign in to the panel, choose **New project** > **Empty project** and call it `Todo`. After a second you are on its home page. The address of the project ends in `/p/todo`.
 
 ## 2. Create a table
 

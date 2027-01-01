@@ -2,7 +2,7 @@
 
 An AI agent forgets everything when its conversation ends. BaseHive gives it a place to keep what matters: rules, preferences, facts, events and summaries. The next conversation starts with them, also in another tool.
 
-A memory belongs to a **person**, not to an agent. If you use one agent for writing and another for code, both know that you like short answers. You can read, correct and delete all of it.
+A memory belongs to a **person** in one project, not to an agent. If you use one agent for writing and another for code, both know that you like short answers, as long as they are connected to the same project. You can read, correct and delete all of it.
 
 ## Connect an agent
 
@@ -16,7 +16,7 @@ A memory belongs to a **person**, not to an agent. If you use one agent for writ
 
 | Tool | What it does |
 | --- | --- |
-| `recall` | Returns the rules, and the memories that fit the question by words and by meaning |
+| `recall` | Returns the rules (up to 30, the most important first), and the memories that fit the question by words and by meaning |
 | `remember` | Stores one sentence with its kind, and who said it |
 | `forget` | Deletes a memory with its older versions, for good |
 
@@ -26,7 +26,7 @@ Search by meaning needs a provider, as for [documents](documents.md#set-it-up). 
 
 | Field | Meaning |
 | --- | --- |
-| `kind` | `rule` (always follow it, always returned), `preference`, `fact`, `event`, `summary` |
+| `kind` | `rule` (always follow it; comes with every `recall`), `preference`, `fact`, `event`, `summary` |
 | `topic` | A new memory with the same topic and kind replaces the old one, which stays as history |
 | `said_by` | `person`, `agent` (it concluded this by itself) or `document` |
 | `importance` | 1 to 5 |
@@ -34,9 +34,9 @@ Search by meaning needs a provider, as for [documents](documents.md#set-it-up). 
 
 Some rules keep the memory clean:
 
-- **What a person said wins.** An agent cannot replace it with its own conclusion; it is told to ask.
+- **What a person said wins.** An agent cannot replace it with its own conclusion, or with something it read, about the same topic; it is told to ask. Who said it is what the agent reports, so a careless agent can still get this wrong.
 - **The same sentence is stored once.**
-- **Forgotten means forgotten.** Only a keyed fingerprint stays, so that no agent learns the same sentence again.
+- **Forgotten means forgotten.** Only a keyed fingerprint stays, so that no agent learns the same sentence by itself again.
 - **No secrets.** Passwords, keys and card numbers are refused when they can be recognized.
 - Events become less important with time; rules and facts do not.
 
@@ -54,7 +54,7 @@ Companies want to know what the agents of their people work with, and to find wr
 How it is limited:
 
 - The permission is off for everybody except the root administrator. An administrator switches it on for a person on the **Team** page. Agents never get it.
-- Every look is written to the activity log, and the person it was about sees it on their own page.
+- Every look is written to the activity log, and members of the team see on their own page who looked. Users of your app have no such page; tell them yourself.
 - The records are closed to the SQL editor, to all API keys and to other project roles. A backup contains them, so downloading one needs the same permission.
 
 > **Tell your people.** In many countries employees must be informed, and sometimes agree, before somebody reads what their tools recorded about them. Write down who looks at it, for what, and how long entries are kept. This page is not legal advice.

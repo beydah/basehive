@@ -22,8 +22,8 @@ Everybody on the team can create keys for their own agents, within their own per
 | Permission | The agent can |
 | --- | --- |
 | `read` | see the structure, rows, logs, the advisor; run read-only SQL; search documents |
-| `data` | add, change and delete rows, documents and queue messages |
-| `schema` | change the structure: SQL that writes, migrations, policies, jobs, webhooks, queues |
+| `data` | add documents; over HTTP also add, change and delete rows and queue messages |
+| `schema` | change the structure and run any SQL that writes, also on rows; migrations, policies, jobs, webhooks, queues |
 | `users` | manage the users of the app |
 | `keys` | create and revoke API keys |
 | `storage` | manage buckets and files |
@@ -64,7 +64,7 @@ Without MCP an agent can use the same functions over HTTP; its guide is at `/adm
 
 ## Safe ways to work
 
-- **Try it on a copy.** `clone_project` makes one in seconds, with or without data. Compare both with `diff_projects` and send the same migrations to the original.
+- **Try it on a copy.** `clone_project` makes one in seconds, with or without data. Compare both with `diff_projects` and send the same migrations to the original. This needs a key for all projects, with `projects` and the permissions for the work itself, connected to `/mcp` without a project name; a key for one project cannot work on a copy of it.
 - **Migrations instead of loose SQL.** Each runs in one transaction and is recorded with its text.
 - **Back up first.** The agent is told to call `create_backup` before it deletes data.
 - **Everything is in the activity log**, with the name of the key.

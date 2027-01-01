@@ -29,11 +29,11 @@ await queue.rpc("send", { queue_name: "emails", message: { to: "ada@example.com"
 const { data: messages } = await queue.rpc("read", { queue_name: "emails", sleep_seconds: 30, n: 10 });
 for (const m of messages) {
   console.log("sending to", m.message.to); // do the work here
-  await queue.rpc("archive", { queue_name: "emails", message_id: m.msg_id }); // or "delete"
+  await queue.rpc("delete", { queue_name: "emails", message_id: m.msg_id });
 }
 ```
 
-If the worker stops before `archive`, the message comes back after 30 seconds. `read_ct` says how often it was taken: put a message aside when it keeps failing.
+If the worker stops before `delete`, the message comes back after 30 seconds. `read_ct` says how often it was taken: when the number gets high, archive the message and look at it later. Archived messages are kept until the queue is deleted.
 
 | Function in `pgmq_public` | Arguments |
 | --- | --- |
@@ -77,4 +77,4 @@ Addresses in private networks are refused unless the server allows them with [`B
 
 ## In a copy of a project
 
-Jobs, webhooks and the automatic vectors are off in a copy, and its queues are empty, so that a test never sends a real email. You can turn automation on in the settings of the copy.
+Jobs, webhooks and the automatic vectors are off in a copy, and its queues are empty, so that a test never sends a real email. You can turn jobs and webhooks on in the settings of the copy; for vectors, set the provider again. A project opened from a backup does have the messages of that time.

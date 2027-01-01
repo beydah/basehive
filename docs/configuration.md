@@ -17,8 +17,9 @@ A number that cannot be read is ignored and the default applies.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `BASEHIVE_PORT` | `127.0.0.1:8000` | Address and port on this machine. `8000` alone listens on every network interface; only do that behind a firewall. |
-| `COMPOSE_FILE` | `docker-compose.yml` | `docker-compose.yml:compose.https.yml` turns on built-in HTTPS: ports 80 and 443, certificates from Let's Encrypt. Separate your own files with colons too. |
+| `BASEHIVE_PORT` | `127.0.0.1:8000` | Address and port on this machine. `8000` alone listens on every network interface; only do that behind the firewall of your provider. Rules of `ufw` usually do not apply to ports that Docker publishes. |
+| `COMPOSE_FILE` | `docker-compose.yml` | `docker-compose.yml:compose.https.yml` turns on built-in HTTPS: ports 80 and 443, certificates from Let's Encrypt. If you add your own compose files to this line, put a colon between the names. |
+| `COMPOSE_PATH_SEPARATOR` | `:` on Linux and macOS | `:` lets Docker on Windows read the line above, too. |
 | `BASEHIVE_DOMAIN` | none | The domain for built-in HTTPS. `BASEHIVE_URL` must be `https://` plus this domain. |
 
 ## Version and memory
@@ -71,6 +72,8 @@ The **Server** page has two access settings: one for the panel, the management A
 | Internal only | requests from the same Docker network or the server itself |
 
 How a request is judged:
+
+On the ports of the built-in HTTPS every address counts as it is. On the normal port:
 
 - It comes from a private address and has no proxy headers: it counts as internal and passes every setting.
 - It comes from a private address with proxy headers: the last address in `X-Forwarded-For` counts.

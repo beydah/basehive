@@ -90,7 +90,7 @@ They show what the caller can reach. A publishable key alone shows what visitors
 | Request body | 10 MB | `BASEHIVE_MAX_BODY_MB` |
 | File | 50 MB | `BASEHIVE_MAX_UPLOAD_MB` |
 | Time of one request in the database | 15 seconds | move long work to a [queue](queues.md) |
-| Questions to `search` and the memory | 60 a minute for each person | |
+| Questions to `search` and the memory | 60 a minute for each user or address; none for the secret key | |
 | Open schema | `public`, and `pgmq_public` for queues | |
 
 Not supported: GraphQL, your own edge functions, image transformations, private realtime channels, SMS sign-in, anonymous users, SAML.

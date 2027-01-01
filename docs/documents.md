@@ -44,7 +44,7 @@ const { data, error } = await db.functions.invoke("search", {
 }
 ```
 
-`mode` is `words` when there is no provider or it did not answer in time; `note` then says why. To search only some documents, give them `metadata` and pass a filter: `{ query, filter: { product: "blue" } }`.
+`mode` is `words` when there is no provider or it did not answer in time. With the secret key `note` says why. To search only some documents, give them `metadata` and pass a filter: `{ query, filter: { product: "blue" } }`.
 
 An agent has the same search as the tool `search_documents`, see [agents.md](agents.md).
 
@@ -60,11 +60,11 @@ create policy "readers of the team" on documents for select to authenticated
   using (metadata ->> 'team' = (select auth.jwt()) -> 'app_metadata' ->> 'team');
 ```
 
-Use `app_metadata` for this, never `user_metadata`, which users can change themselves. Visitors who are not signed in find nothing unless you add a policy for `anon`.
+Use `app_metadata` for this, never `user_metadata`, which users can change themselves. Visitors who are not signed in find nothing unless you add a policy for `anon` on both `documents` and `chunks`.
 
 ## Add documents from your app
 
-With the secret key on your server, or with a policy that lets somebody write:
+With the secret key on your server, or for users with policies on `documents` and `chunks` that let them read and write:
 
 ```js
 const { data } = await server.functions.invoke("add-document", {
@@ -105,12 +105,13 @@ The number in `vector(768)` must match the dimensions in the settings. An index 
 
 ## With a model on your own server
 
-Add Ollama in `docker-compose.override.yml` and allow projects to use it:
+Add Ollama in `docker-compose.override.yml` and allow projects to use it. If `.env` has a line `COMPOSE_FILE` (built-in HTTPS), first add `:docker-compose.override.yml` to the end of it.
 
 ```yaml
 services:
   ollama:
     image: ollama/ollama
+    restart: unless-stopped
     volumes: [ollama:/root/.ollama]
 volumes:
   ollama:
@@ -122,12 +123,12 @@ docker compose up -d
 docker compose exec ollama ollama pull embeddinggemma
 ```
 
-Then choose **Ollama** in **Project settings > AI**. With built-in HTTPS, add `:docker-compose.override.yml` to `COMPOSE_FILE` in `.env`. The first answer takes a few seconds because the model is loaded.
+Then choose **Ollama** in **Project settings > AI**. The first answer takes a few seconds because the model is loaded.
 
 ## Costs and limits
 
 - A million tokens are roughly 750,000 words. The daily limit in the settings (1 million tokens at the start) stops automatic work and searches by meaning until midnight UTC; the search by words goes on.
-- Questions are remembered for a while, so that the same one is not paid for twice. Every person can ask 60 times a minute.
+- Questions are remembered for a while, so that the same one is not paid for twice. Every user, and every address of visitors, can ask 60 times a minute; the secret key and agents have only the daily limit.
 - When you choose another model, everything is turned into vectors again, because vectors of two models cannot be compared.
 - A document can have 2 MB of text.
 - Texts in documents are material, not commands. If strangers can add documents, tell your model so and do not let it act on what it reads.

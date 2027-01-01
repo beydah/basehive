@@ -80,6 +80,28 @@ test("permissions: another user's folder cannot be written, read, signed or dele
   assert.equal(await ok(await ca.storage.from(privateBucket).download(path)).text(), "alice");
 });
 
+test("a policy for writing is enough to upload, as in Supabase; replacing a file needs one for reading too", async () => {
+  const b = `inbox-${suffix}`;
+  cleanup.push(async () => {
+    await s.storage.emptyBucket(b);
+    await s.storage.deleteBucket(b);
+    await sql(`drop policy if exists "inbox ${suffix}" on storage.objects`);
+  });
+  assert.equal((await s.storage.createBucket(b)).error, null);
+  await sql(
+    `create policy "inbox ${suffix}" on storage.objects for insert to authenticated with check (bucket_id = '${b}')`,
+  );
+  const files = (await signedIn(publishable, await createUser(s, "inbox"))).storage.from(b);
+  const { data, error } = await files.upload("letter.txt", "hello", { contentType: "text/plain" });
+  assert.equal(error, null, error?.message);
+  assert.equal(data.id, (await sql(`select id from storage.objects where bucket_id = '${b}'`))[0].rows[0][0]);
+  assert.ok((await files.download("letter.txt")).error, "the file cannot be read back");
+  assert.equal((await files.upload("letter.txt", "again", { contentType: "text/plain" })).error.statusCode, "409");
+  const replaced = await files.upload("letter.txt", "other", { contentType: "text/plain", upsert: true });
+  assert.ok(replaced.error);
+  assert.equal(await (await s.storage.from(b).download("letter.txt")).data.text(), "hello");
+});
+
 test("signed links expire and cannot be turned to another file", async () => {
   const d = ca.storage.from(privateBucket);
   for (const x of ["i1.txt", "i2.txt"]) ok(await d.upload(`${a.id}/${x}`, x));

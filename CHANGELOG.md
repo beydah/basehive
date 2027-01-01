@@ -23,6 +23,7 @@ A second step at sign-in for the people who use your app.
 ### Fixed
 
 - **Security:** a change of the email address that was asked for before a new password was set could still be completed afterwards. Somebody who had known the old password could take the account over that way. A new password now ends it, and so does turning on a second step.
+- Uploading a file asked for a row policy for reading besides the one for writing. Now the one for writing is enough, as in Supabase; replacing a file (`upsert`) still needs both.
 - A new password and the end of the other sessions happen together, and links at an old address end when an administrator changes it.
 
 ## [0.3.2] - 2027-01-01

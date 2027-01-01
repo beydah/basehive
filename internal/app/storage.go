@@ -313,7 +313,7 @@ func (s *Server) store(ctx context.Context, w http.ResponseWriter, id Identity, 
 	if owner != "" {
 		own = &owner
 	}
-	q := "insert into storage.objects(bucket_id, name, owner, version, metadata, user_metadata) values ($1,$2,$3,$4,$5,$6)"
+	q := "insert into storage.objects(bucket_id, name, owner, version, metadata, user_metadata, id) values ($1,$2,$3,$4,$5,$6,$7)"
 	if up.Upsert {
 		q += " on conflict (bucket_id, name) do update set version = excluded.version, metadata = excluded.metadata, user_metadata = excluded.user_metadata, owner = excluded.owner, updated_at = now()"
 	}
@@ -321,9 +321,14 @@ func (s *Server) store(ctx context.Context, w http.ResponseWriter, id Identity, 
 	if len(up.Meta) > 0 {
 		um = up.Meta
 	}
-	var oid string
-	err = s.db.As(ctx, id, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, q+" returning id::text", up.Bucket, name, own, ver, meta, um).Scan(&oid); err != nil {
+	oid := newUUID()
+	err = s.db.As(ctx, id, func(tx pgx.Tx) (err error) {
+		if args := []any{up.Bucket, name, own, ver, meta, um, oid}; up.Upsert { // the file may exist already with an id of its own
+			err = tx.QueryRow(ctx, q+" returning id::text", args...).Scan(&oid)
+		} else { // "returning" would ask for the right to read, and a policy for writing has to be enough
+			_, err = tx.Exec(ctx, q, args...)
+		}
+		if err != nil {
 			return err
 		}
 		return os.Rename(f.Name(), dst)

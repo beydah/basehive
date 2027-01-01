@@ -4,6 +4,22 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+
+- **Limits for emails:** how many emails one internet address and the whole project may ask for per hour is now a setting under **Sign-in & email**. Raise it where many people share a connection, such as in a café. The defaults stay 30 and 500.
+- The server of an app can name the visitor it signs in, with the header `Sb-Forwarded-For` and the secret key. Until now everybody who signed in through such a server shared one limit. [How to use it](docs/sign-in.md#server-side-apps).
+
+### Fixed
+
+- **Security:** wrong passwords sent at the same moment were all tried before the first one was counted, so that the limits for failed sign-ins did not hold. This concerned the panel, its second step, and the people who use your app. Now at most one attempt more than the limit gets through.
+- **Security:** a team member could clear the count of wrong passwords for the root account by signing in to the own account in between. The root account has its own count now.
+- The limits for sign-ins and emails started again when an unused project went to sleep.
+- Up to 1000 emails can wait to be sent, before 200, and the panel shows when one was dropped because too many were waiting.
+
+### Changed
+
+- At sign-in, IPv6 addresses of one network (`/64`) count as one address. Before, one person could get around the limits by changing the address.
+
 ## [0.4.0] - 2027-01-01
 
 A second step at sign-in for the people who use your app.

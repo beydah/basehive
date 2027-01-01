@@ -99,21 +99,37 @@ func (h *Hub) checkSecondFactor(ctx context.Context, member, code string, confir
 	})
 }
 
+// tryCode is checkSecondFactor with a limit. One code after the other: many sent at the same time must not get past it.
+func (h *Hub) tryCode(ctx context.Context, key, member, code string, confirmed bool) error {
+	h.codeGate.Lock()
+	defer h.codeGate.Unlock()
+	if h.limAdmin.Blocked(key) > 0 {
+		return &httpError{429, "too_many_attempts", "Too many attempts. Try again later."}
+	}
+	err := h.checkSecondFactor(ctx, member, code, confirmed)
+	var he *httpError
+	if errors.As(err, &he) && he != errNeedCode {
+		h.limAdmin.Hit(key)
+	}
+	return err
+}
+
 // ownPassword asks for the password again before the sign-in of an account is changed: an open panel is not enough.
 func (h *Hub) ownPassword(ctx context.Context, p *principal, pass string) error {
 	if p.Kind == "agent" {
 		return &httpError{403, "human_only", "Only a person has a second step"}
 	}
 	key := "2fa-pw:" + p.MemberID
-	if h.limAdmin.Blocked(key) > 0 {
-		return &httpError{429, "too_many_attempts", "Too many attempts. Try again later."}
-	}
 	user := h.cfg.RootUser
 	if p.MemberID != "" {
 		user = p.Email
 	}
-	if m, _, err := h.checkLogin(ctx, user, pass); err != nil || m != p.MemberID {
-		h.limAdmin.Hit(key)
+	m, _, err := h.checkLogin(ctx, user, pass, key)
+	var he *httpError
+	if err != nil && (!errors.As(err, &he) || he.status == 429) {
+		return err
+	}
+	if err != nil || m != p.MemberID {
 		return &httpError{403, "wrong_password", "The password is wrong"}
 	}
 	return nil
@@ -170,11 +186,7 @@ func (h *Hub) secondFactorRoutes(on func(pattern, scope string, fn adminFn)) {
 			return nil, errNeedCode
 		}
 		key := "2fa:" + p.MemberID
-		if h.limAdmin.Blocked(key) > 0 {
-			return nil, &httpError{429, "too_many_attempts", "Too many attempts. Try again later."}
-		}
-		if err := h.checkSecondFactor(ctx, p.MemberID, x.Code, false); err != nil {
-			h.limAdmin.Hit(key)
+		if err := h.tryCode(ctx, key, p.MemberID, x.Code, false); err != nil {
 			if errors.Is(err, errWrongTOTP) {
 				err = &httpError{400, "second_factor_wrong", errWrongTOTP.message} // 401 would sign the panel out
 			}
@@ -204,8 +216,7 @@ func (h *Hub) secondFactorRoutes(on func(pattern, scope string, fn adminFn)) {
 		if err := h.ownPassword(ctx, p, x.Password); err != nil {
 			return nil, err
 		}
-		if err := h.checkSecondFactor(ctx, p.MemberID, x.Code, true); err != nil {
-			h.limAdmin.Hit("2fa-pw:" + p.MemberID)
+		if err := h.tryCode(ctx, "2fa-pw:"+p.MemberID, p.MemberID, x.Code, true); err != nil {
 			var he *httpError
 			if errors.As(err, &he) && he.status == 401 {
 				err = &httpError{400, he.code, he.message}

@@ -476,3 +476,115 @@ test("a password set by a stranger does not survive an invitation", async () => 
   assert.equal(fragment((await visit(m.link)).to).type, "invite");
   assert.equal((await client().auth.signInWithPassword({ email, password })).error?.code, "invalid_credentials");
 });
+
+/** A call to the sign-in API from one address of the internet, or from a server that names its visitor. */
+const call = async (path, body, { key = pub, from, visitor } = {}) => {
+  const r = await fetch(`${API}/auth/v1/${path}`, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      "content-type": "application/json",
+      ...(from && { "x-forwarded-for": from }),
+      ...(visitor !== undefined && { "sb-forwarded-for": visitor }),
+    },
+    body: JSON.stringify(body),
+  });
+  return r.ok ? "ok" : (await r.json()).error_code;
+};
+let strangers = 0;
+const askMail = (o) => call("recover", { email: at(`stranger-${++strangers}`) }, o);
+const MAIL_LIMIT = "over_email_send_rate_limit",
+  USUAL = { mails_per_ip: 30, mails_total: 500 };
+
+test("how many emails one address and the project may ask for is a setting", async () => {
+  const limits = async (x) => (await settings({ limits: x })).settings.limits;
+  assert.deepEqual((await admin(`/projects/${REF}/sign-in`)).settings.limits, USUAL, "the defaults");
+  const many = { mails_per_ip: 200, mails_total: 600 };
+  assert.deepEqual(await limits(many), many);
+  assert.deepEqual(await limits(undefined), many, "a client that does not know the limits leaves them alone");
+  assert.deepEqual(await limits({ mails_total: 700 }), { ...many, mails_total: 700 });
+  for (const x of [
+    { mails_per_ip: 0 },
+    { mails_total: 0 },
+    { mails_per_ip: -1 },
+    { mails_per_ip: 1001, mails_total: 3000 },
+    { mails_per_ip: 20, mails_total: 10 },
+    { mails_total: 3001 },
+    { mails_per_ip: 1.5 },
+  ])
+    await assert.rejects(limits(x), (e) => e.status === 400, JSON.stringify(x));
+
+  await limits({ mails_per_ip: 2, mails_total: 500 });
+  const cafe = { from: "203.0.113.50" };
+  assert.deepEqual([await askMail(cafe), await askMail(cafe), await askMail(cafe)], ["ok", "ok", MAIL_LIMIT]);
+  assert.equal(await askMail({ from: "203.0.113.51" }), "ok", "another address has its own count");
+  await limits({ mails_per_ip: 3, mails_total: 500 });
+  assert.deepEqual([await askMail(cafe), await askMail(cafe)], ["ok", MAIL_LIMIT], "a new limit counts at once");
+
+  await limits({ mails_per_ip: 1, mails_total: 1 });
+  assert.equal(await askMail({ from: "203.0.113.52" }), MAIL_LIMIT, "the project has sent more than one already");
+  await settings({ limits: USUAL });
+  assert.equal(await askMail({ from: "203.0.113.52" }), "ok");
+});
+
+test("an IPv6 network counts as one address", async () => {
+  await settings({ limits: { mails_per_ip: 1, mails_total: 500 } });
+  assert.equal(await askMail({ from: "2001:db8:1:1::1" }), "ok");
+  assert.equal(await askMail({ from: "2001:db8:1:1:ffff::2" }), MAIL_LIMIT);
+  assert.equal(await askMail({ from: "2001:db8:1:2::1" }), "ok");
+  await settings({ limits: USUAL });
+});
+
+test("the server of an app names its visitor, only with the secret key", async () => {
+  await settings({ limits: { mails_per_ip: 1, mails_total: 500 } });
+  const app = { key: secret, from: "198.51.100.20" };
+  assert.equal(await askMail({ ...app, visitor: "203.0.113.60" }), "ok");
+  assert.equal(await askMail({ ...app, visitor: "203.0.113.60" }), MAIL_LIMIT);
+  assert.equal(await askMail({ ...app, visitor: "203.0.113.61" }), "ok");
+  assert.equal(await askMail({ from: "203.0.113.61" }), MAIL_LIMIT, "the same person without the server of the app");
+  assert.equal(await askMail({ ...app, visitor: "203.0.113.61, 203.0.113.62" }), "ok", "the last one of a list counts");
+  assert.equal(await askMail({ from: "203.0.113.62" }), MAIL_LIMIT);
+
+  // an invented address must not open a fresh count
+  const open = { from: "198.51.100.21" };
+  assert.equal(await askMail({ ...open, visitor: "203.0.113.70" }), "ok");
+  assert.equal(await askMail({ ...open, visitor: "203.0.113.71" }), MAIL_LIMIT, "ignored with the publishable key");
+  // what is not an address counts for the server of the app
+  assert.equal(await askMail({ ...app, visitor: "unknown" }), "ok");
+  assert.equal(await askMail({ ...app, visitor: "" }), MAIL_LIMIT);
+  assert.equal(await askMail({ ...app, visitor: "203.0.113.80:4711" }), MAIL_LIMIT);
+  // a zone is free text: it must not make one address into many
+  assert.equal(await askMail({ ...app, visitor: "fe80::1%a" }), "ok");
+  assert.equal(await askMail({ ...app, visitor: "fe80::1%b" }), MAIL_LIMIT);
+  await settings({ limits: USUAL });
+});
+
+test("wrong passwords count for the visitor the server names", async () => {
+  const admins = createClient(API, secret, { auth: { persistSession: false } }),
+    email = at("behind-server"),
+    password = "password-of-this-test";
+  assert.ifError((await admins.auth.admin.createUser({ email, password, email_confirm: true })).error);
+  const app = { key: secret, from: "198.51.100.30" },
+    signIn = (pass, visitor) => call("token?grant_type=password", { email, password: pass }, { ...app, visitor });
+  for (let i = 0; i < 8; i++) assert.equal(await signIn("wrong", "203.0.113.90"), "invalid_credentials");
+  assert.equal(await signIn(password, "203.0.113.90"), "over_request_rate_limit");
+  assert.equal(await signIn(password, "203.0.113.91"), "ok", "somebody else on the same server gets in");
+});
+
+test("wrong passwords sent at the same time do not get past the limit", async () => {
+  const ask = () =>
+    call("token?grant_type=password", { email: at("ada"), password: "wrong" }, { from: "203.0.113.95" });
+  const answers = await Promise.all(Array.from({ length: 40 }, ask)),
+    tried = answers.filter((x) => x === "invalid_credentials").length;
+  assert.ok(tried >= 8 && tried <= 9, `${tried} passwords were tried`); // two are compared at a time
+});
+
+test("a named visitor does not open a closed project", async () => {
+  const access = (x) => admin(`/projects/${REF}`, { method: "PATCH", body: { access: x } });
+  await access({ mode: "allowlist", ips: ["203.0.113.5"] });
+  const r = await fetch(`${API}/auth/v1/settings`, {
+    headers: { apikey: secret, "x-forwarded-for": "198.51.100.9", "sb-forwarded-for": "203.0.113.5" },
+  });
+  await access(null);
+  assert.equal(r.status, 403);
+});

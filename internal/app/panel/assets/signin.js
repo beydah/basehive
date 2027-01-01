@@ -1,4 +1,4 @@
-// Project settings, "Sign-in & email": sign-up, return addresses, email server, Google and GitHub.
+// Project settings, "Sign-in & email": sign-up, return addresses, email server and its limits, Google and GitHub.
 import { msg, serverText, languageName } from "./i18n.js";
 import {
   h,
@@ -60,6 +60,7 @@ export async function signIn(c) {
     signupCard,
     addressCard,
     mailCard,
+    limitCard,
     () => providerCard("google", "Google", "https://console.cloud.google.com/auth/clients", GOOGLE_STEPS),
     () => providerCard("github", "GitHub", "https://github.com/settings/developers", GITHUB_STEPS),
     examples,
@@ -266,6 +267,46 @@ export async function signIn(c) {
           "span.push",
           {},
           button(msg("Save"), () => attempt(saveMail), "primary"),
+        ),
+      ),
+    );
+  }
+
+  function limitCard() {
+    const { el, attempt } = cardError(),
+      s = saved.settings.limits,
+      number = (value, label) => textInput({ class: "mono", inputmode: "numeric", value, "aria-label": label }),
+      perAddress = number(s.mails_per_ip, msg("For one internet address")),
+      total = number(s.mails_total, msg("For the whole project")),
+      whole = (input) => (/^\s*\d+\s*$/.test(input.value) && Number(input.value)) || -1; // the server explains what is allowed
+    return section(
+      msg("Emails per hour"),
+      settingRow(
+        msg("For one internet address"),
+        msg(
+          "People who share a connection, such as in a café or an office, count as one address. Allow more if many of them sign in by email. At most 1000.",
+        ),
+        perAddress,
+      ),
+      settingRow(
+        msg("For the whole project"),
+        msg(
+          "Keeps somebody from using up what your email provider allows. Once it is reached, nobody gets an email until the hour is over, so keep it well above the limit for one address. At most 3000.",
+        ),
+        total,
+      ),
+      el,
+      h(
+        "div.card-foot",
+        {},
+        h(
+          "span.push",
+          {},
+          button(
+            msg("Save"),
+            () => attempt(() => save({ limits: { mails_per_ip: whole(perAddress), mails_total: whole(total) } })),
+            "primary",
+          ),
         ),
       ),
     );

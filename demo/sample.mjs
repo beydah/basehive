@@ -535,6 +535,7 @@ export const SIGN_IN = {
   smtp: { host: "smtp.example.com", port: 587, user: "hello@example.com", plain: false },
   google: { enabled: true, client_id: "demo-client.apps.example.com" },
   github: { enabled: false, client_id: "" },
+  limits: { mails_per_ip: 60, mails_total: 500 },
 };
 export const PROJECT_SETTINGS = { origins: ["https://shop.example.com"], max_rows: 500, max_upload_mb: 20 };
 

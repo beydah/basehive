@@ -327,7 +327,7 @@ func (s *Server) invoke(w http.ResponseWriter, r *http.Request, id Identity) (an
 	// One counter per person, or per address for visitors: questions cost money at the provider
 	k := "user " + id.Sub
 	if id.Role == "anon" {
-		k = limitKey(clientFrom(r.Context()).IP)
+		k = visitorKey(r.Context())
 	}
 	if id.Role != "service_role" {
 		d := s.limAI.Blocked(k)

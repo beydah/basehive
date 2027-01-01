@@ -74,6 +74,9 @@ func limitKey(a netip.Addr) string {
 	return a.String()
 }
 
+// visitorKey is the address of whoever sends a request, as the limits count it.
+func visitorKey(ctx context.Context) string { return limitKey(clientFrom(ctx).IP) }
+
 type adminFn func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error)
 
 func body[T any](w http.ResponseWriter, r *http.Request, max int64) (T, error) {

@@ -98,11 +98,13 @@ func (s *Server) sendLink(ctx context.Context, uid, kind, email, redirect string
 
 // mayMail limits emails per address, per visitor and per project, whether the address has an account or not.
 func (s *Server) mayMail(ctx context.Context, email string) *authError {
-	ip := "ip:" + clientFrom(ctx).IP.String()
+	ip, limits := "ip:"+visitorKey(ctx), s.signInCfg.Load().Limits
+	s.mailGate.Lock() // checking and counting belong together
+	defer s.mailGate.Unlock()
 	if s.limMail.Blocked("to:"+email) > 0 {
 		return errMailRate
 	}
-	if s.limMailIP.Blocked(ip) > 0 || s.limMailAll.Blocked("all") > 0 {
+	if s.limMailIP.Over(ip, limits.PerIP) > 0 || s.limMailAll.Over("all", limits.Total) > 0 {
 		return &authError{429, "over_email_send_rate_limit", "Email rate limit exceeded"}
 	}
 	s.limMail.Hit("to:" + email)
@@ -308,6 +310,7 @@ func (s *Server) useLink(ctx context.Context, kinds []string, token, email, code
 		fail = errCode
 	}
 	var out *usedLink
+	wrong := false
 	err := pgx.BeginFunc(ctx, s.db.Sys, func(tx pgx.Tx) error {
 		var uid, kind, addr, challenge, method string
 		var hash []byte
@@ -340,8 +343,9 @@ func (s *Server) useLink(ctx context.Context, kinds []string, token, email, code
 			return fail
 		}
 		if token == "" && !hmac.Equal(hash, s.codeHash(kind, addr, code)) {
-			// counted outside this transaction, which is about to be rolled back
-			return errWrongCode{uid, kind}
+			wrong = true // counted before the next code of this person is looked at
+			_, err := tx.Exec(ctx, "update auth.one_time_tokens set attempts = attempts + 1 where user_id = $1 and kind = $2", uid, kind)
+			return err
 		}
 		if _, err := tx.Exec(ctx, "delete from auth.one_time_tokens where user_id = $1 and (kind <> 'email_change' or $2 = 'email_change')", uid, kind); err != nil {
 			return err
@@ -365,9 +369,7 @@ func (s *Server) useLink(ctx context.Context, kinds []string, token, email, code
 		out = &usedLink{u, oldEmail, kind, challenge, method}
 		return nil
 	})
-	var wrong errWrongCode
-	if errors.As(err, &wrong) {
-		s.db.Sys.Exec(ctx, "update auth.one_time_tokens set attempts = attempts + 1 where user_id = $1 and kind = $2", wrong.uid, wrong.kind)
+	if err == nil && wrong {
 		return nil, errCode
 	}
 	if err == nil && out.oldEmail != "" {
@@ -377,10 +379,6 @@ func (s *Server) useLink(ctx context.Context, kinds []string, token, email, code
 	}
 	return out, err
 }
-
-type errWrongCode struct{ uid, kind string }
-
-func (errWrongCode) Error() string { return errCode.msg }
 
 func kindsOf(t string) []string {
 	switch t {
@@ -415,7 +413,7 @@ func (s *Server) verifyPost(w http.ResponseWriter, r *http.Request) {
 		authErr(w, 400, "bad_json", "Could not parse request body as JSON")
 		return
 	}
-	ip := "v:" + clientFrom(ctx).IP.String()
+	ip := "v:" + visitorKey(ctx)
 	if s.limIP.Blocked(ip) > 0 {
 		authErr(w, 429, "over_request_rate_limit", "Request rate limit reached")
 		return
@@ -448,7 +446,7 @@ func (s *Server) verifyLink(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	ip := "v:" + clientFrom(r.Context()).IP.String()
+	ip := "v:" + visitorKey(r.Context())
 	if s.limIP.Blocked(ip) > 0 {
 		s.returnError(w, r, to, &authError{429, "over_request_rate_limit", "Request rate limit reached"})
 		return

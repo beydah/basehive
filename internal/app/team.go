@@ -183,24 +183,24 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.User = strings.TrimSpace(in.User)
-	ipKey := "ip:" + limitKey(clientFrom(r.Context()).IP)
-	for _, k := range []string{ipKey, "u:" + strings.ToLower(clipText(in.User, 200))} {
-		if d := h.limAdmin.Blocked(k); d > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
-			adminFail(w, &httpError{429, "too_many_attempts", "Too many failed attempts. Try again in " + strconv.Itoa(int(d.Minutes())+1) + " minutes."})
-			return
-		}
+	// The root account must not be locked out from outside, so its attempts count for each address. They have a count of their own:
+	// that of the address starts again when a team member signs in from there.
+	ipKey, userKey := "ip:"+visitorKey(r.Context()), "u:"+strings.ToLower(clipText(in.User, 200))
+	if strings.EqualFold(in.User, h.cfg.RootUser) {
+		userKey = "root " + ipKey
 	}
-	member, name, err := h.checkLogin(r.Context(), in.User, in.Password)
+	keys := []string{ipKey, userKey}
+	member, name, err := h.checkLogin(r.Context(), in.User, in.Password, keys...)
 	if err != nil {
 		var he *httpError
 		if !errors.As(err, &he) {
 			adminFail(w, err)
 			return
 		}
-		h.limAdmin.Hit(ipKey)
-		if !strings.EqualFold(in.User, h.cfg.RootUser) || in.User == "" { // the root account must not be locked out from outside: only the address limit protects it
-			h.limAdmin.Hit("u:" + strings.ToLower(clipText(in.User, 200)))
+		if he.status == 429 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(h.blocked(keys).Seconds())+1))
+			adminFail(w, err)
+			return
 		}
 		h.auditAs(r.Context(), nil, "unknown", "auth.login_failed", "", nil, err)
 		adminFail(w, err)
@@ -208,13 +208,8 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 	}
 	// The right password alone is not an attempt; wrong codes are counted for the account and the address
 	codeKey := "2fa:" + member
-	if h.limAdmin.Blocked(codeKey) > 0 {
-		adminFail(w, &httpError{429, "too_many_attempts", "Too many attempts. Try again later."})
-		return
-	}
-	if err := h.checkSecondFactor(r.Context(), member, in.Code, true); err != nil {
+	if err := h.tryCode(r.Context(), codeKey, member, in.Code, true); err != nil {
 		if errors.Is(err, errWrongTOTP) {
-			h.limAdmin.Hit(codeKey)
 			h.limAdmin.Hit(ipKey)
 			h.auditAs(r.Context(), nil, name, "auth.login_failed", "second factor", nil, err)
 		}
@@ -223,12 +218,27 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 	}
 	h.limAdmin.Reset(codeKey)
 	h.limAdmin.Reset(ipKey)
-	h.limAdmin.Reset("u:" + strings.ToLower(in.User))
+	h.limAdmin.Reset(userKey)
 	h.startSession(w, r, member, name, in.Token)
 }
 
+// blocked tells how long the longest of these limits still lasts.
+func (h *Hub) blocked(keys []string) (d time.Duration) {
+	for _, k := range keys {
+		d = max(d, h.limAdmin.Blocked(k))
+	}
+	return d
+}
+
 // checkLogin checks the root administrator against the environment and a team member against the database. Empty member: root.
-func (h *Hub) checkLogin(ctx context.Context, user, pass string) (member, name string, err error) {
+// A wrong password counts for each of the keys.
+func (h *Hub) checkLogin(ctx context.Context, user, pass string, keys ...string) (member, name string, err error) {
+	tooMany := func(d time.Duration) error {
+		return &httpError{429, "too_many_attempts", "Too many failed attempts. Try again in " + strconv.Itoa(int(d.Minutes())+1) + " minutes."}
+	}
+	if d := h.blocked(keys); d > 0 {
+		return "", "", tooMany(d)
+	}
 	bad := &httpError{401, "invalid_login", "Wrong username or password"}
 	// Both sides are hashed and compared in constant time so that neither length nor content leaks
 	eq := func(a, b string) int {
@@ -254,12 +264,25 @@ func (h *Hub) checkLogin(ctx context.Context, user, pass string) (member, name s
 	case <-ctx.Done():
 		return "", "", ctx.Err()
 	}
-	ok := bcrypt.CompareHashAndPassword(hash, bcryptInput(pass)) == nil
+	// Checked again and counted while no more than two passwords are compared: many sent at the same time must not get past the limit
+	wait := h.blocked(keys)
+	ok := false
+	if wait == 0 {
+		ok = bcrypt.CompareHashAndPassword(hash, bcryptInput(pass)) == nil && member != "" || root
+		if !ok {
+			for _, k := range keys {
+				h.limAdmin.Hit(k)
+			}
+		}
+	}
 	<-h.hashSlots
+	if wait > 0 {
+		return "", "", tooMany(wait)
+	}
 	if root {
 		return "", "admin", nil
 	}
-	if member == "" || !ok {
+	if !ok {
 		time.Sleep(200 * time.Millisecond)
 		return "", "", bad
 	}

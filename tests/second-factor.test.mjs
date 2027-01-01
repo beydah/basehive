@@ -1,7 +1,7 @@
 // Two-step sign-in to the panel. Uses a team member, never the root account that the other tests sign in with.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { admin, BASE, suffix, sleep, totp } from "./helpers.mjs";
+import { admin, BASE, root, suffix, sleep, totp } from "./helpers.mjs";
 
 const email = `two-step-${suffix}@example.test`,
   password = "a long password " + suffix;
@@ -68,4 +68,33 @@ test("an administrator can turn it off for a member; agents have no second step"
     admin("/me/second-factor", { method: "POST", token: agent, body: { password } }),
     (e) => e.status === 403,
   );
+});
+
+test("signing in does not clear the count of wrong passwords for the root account", async () => {
+  const headers = { "x-forwarded-for": "203.0.113.200" },
+    wrong = async () =>
+      (await (await post("/login", { user: root.user, password: "wrong", token: true }, headers)).json()).code;
+  for (let i = 0; i < 4; i++) assert.equal(await wrong(), "invalid_login");
+  assert.equal((await post("/login", { user: email, password, token: true }, headers)).status, 200);
+  assert.deepEqual([await wrong(), await wrong()], ["invalid_login", "too_many_attempts"]);
+});
+
+test("attempts sent at the same time do not get past the limit", async () => {
+  const together = async (body, ip) => {
+    const answers = await Promise.all(
+      Array.from({ length: 30 }, () =>
+        post("/login", { token: true, ...body }, { "x-forwarded-for": ip }).then((r) => r.json()),
+      ),
+    );
+    return (code) => answers.filter((x) => x.code === code).length;
+  };
+  const passwords = await together({ user: `nobody-${suffix}@example.test`, password: "wrong" }, "203.0.113.201"),
+    tried = passwords("invalid_login");
+  assert.ok(tried >= 5 && tried <= 6, `${tried} passwords were tried`); // two are compared at a time
+  const { token } = await login();
+  const { secret } = await admin("/me/second-factor", { method: "POST", token, body: { password } });
+  await admin("/me/second-factor/confirm", { method: "POST", token, body: { code: totp(secret) } });
+  const codes = await together({ user: email, password, code: "000000" }, "203.0.113.202");
+  assert.equal(codes("second_factor_wrong"), 5);
+  assert.equal(codes("too_many_attempts"), 25);
 });

@@ -72,15 +72,6 @@ func clientOf(r *http.Request) client {
 		return client{Via: viaExternal}
 	}
 	peer := ap.Addr().Unmap()
-	last := func(h string) (netip.Addr, bool) {
-		v := r.Header.Values(h)
-		if len(v) == 0 {
-			return netip.Addr{}, false
-		}
-		s := v[len(v)-1]
-		a, err := netip.ParseAddr(strings.TrimSpace(s[strings.LastIndexByte(s, ',')+1:]))
-		return a.Unmap(), err == nil
-	}
 	forwarded := r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-Ip") != "" || r.Header.Get("X-Forwarded-Host") != ""
 	// Our own HTTPS port faces the internet. Docker may show its gateway instead of the visitor there: a private address is no proof of being inside.
 	if r.TLS != nil || !peer.IsPrivate() && !peer.IsLoopback() {
@@ -89,8 +80,32 @@ func clientOf(r *http.Request) client {
 	if !forwarded {
 		return client{peer, viaDirect}
 	}
-	a, _ := last("X-Forwarded-For") // an unreadable address stays invalid: the allowlist rejects it
+	a, _ := lastAddr(r, "X-Forwarded-For") // an unreadable address stays invalid: the allowlist rejects it
 	return client{a, viaProxy}
+}
+
+// lastAddr reads the last address of a header.
+func lastAddr(r *http.Request, h string) (netip.Addr, bool) {
+	v := r.Header.Values(h)
+	if len(v) == 0 {
+		return netip.Addr{}, false
+	}
+	s := v[len(v)-1]
+	a, err := netip.ParseAddr(strings.TrimSpace(s[strings.LastIndexByte(s, ',')+1:]))
+	return a.Unmap(), err == nil
+}
+
+// forVisitor lets the server of an app name the person it is working for in Sb-Forwarded-For, a name taken from Supabase.
+// Otherwise all people who sign in through that server share one limit. Call it only after a secret key was checked: others could
+// escape the limits with invented addresses. The access rules were applied before and still go by the real connection.
+func forVisitor(r *http.Request) *http.Request {
+	a, ok := lastAddr(r, "Sb-Forwarded-For")
+	if !ok {
+		return r
+	}
+	c := clientFrom(r.Context())
+	c.IP = a.WithZone("") // a zone ("%eth0") is free text, and the address is stored with the session
+	return r.WithContext(context.WithValue(r.Context(), clientKey, c))
 }
 
 type AccessRule struct {
@@ -188,11 +203,14 @@ func (l *Limiter) sweep(now time.Time) {
 }
 
 // Blocked returns the remaining time if the limit was exceeded.
-func (l *Limiter) Blocked(k string) time.Duration {
+func (l *Limiter) Blocked(k string) time.Duration { return l.Over(k, l.max) }
+
+// Over is Blocked for a limit that can change while the server runs.
+func (l *Limiter) Over(k string, limit int) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	w := l.m[k]
-	if w == nil || w.n < l.max {
+	if w == nil || w.n < limit {
 		return 0
 	}
 	return max(time.Until(w.until), 0)
@@ -209,6 +227,18 @@ func (l *Limiter) Hit(k string) {
 		l.m[k] = w
 	}
 	w.n++
+}
+
+// forget drops what has run out.
+func (l *Limiter) forget() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	for k, w := range l.m {
+		if now.After(w.until) {
+			delete(l.m, k)
+		}
+	}
 }
 
 func (l *Limiter) Reset(k string) { l.mu.Lock(); delete(l.m, k); l.mu.Unlock() }

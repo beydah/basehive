@@ -189,22 +189,21 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 var errCreds = &authError{400, "invalid_credentials", "Invalid login credentials"}
 
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request, email, pass string) {
-	ctx, ip := r.Context(), clientFrom(r.Context()).IP.String()
+	ctx, ip := r.Context(), visitorKey(r.Context())
 	email = strings.ToLower(strings.TrimSpace(email))
 	k1, k2, k3 := "p:"+email+"|"+ip, "e:"+email, "i:"+ip
 	if len(email) > 254 || len(pass) > 1024 {
 		s.authFail(w, errCreds)
 		return
 	}
-	for _, x := range []struct {
-		l *Limiter
-		k string
-	}{{s.limPair, k1}, {s.limEmail, k2}, {s.limIP, k3}} {
-		if d := x.l.Blocked(x.k); d > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
-			authErr(w, 429, "over_request_rate_limit", "Request rate limit reached")
-			return
-		}
+	blocked := func() time.Duration { return max(s.limPair.Blocked(k1), s.limEmail.Blocked(k2), s.limIP.Blocked(k3)) }
+	tooMany := func(d time.Duration) {
+		w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
+		authErr(w, 429, "over_request_rate_limit", "Request rate limit reached")
+	}
+	if d := blocked(); d > 0 {
+		tooMany(d)
+		return
 	}
 	var hash *string
 	u, err := scanUser(s.db.Sys.QueryRow(ctx, "select "+userCols+", encrypted_password from auth.users where lower(email) = $1", email), &hash)
@@ -216,15 +215,27 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request, email, pass stri
 	if u != nil && hash != nil && *hash != "" {
 		h = []byte(*hash)
 	}
-	ok := false
-	if err := s.withHash(ctx, func() { ok = bcrypt.CompareHashAndPassword(h, []byte(pass)) == nil }); err != nil {
+	// Checked again and counted while no more than two passwords are compared: many sent at the same time must not get past the limit
+	ok, wait := false, time.Duration(0)
+	if err := s.withHash(ctx, func() {
+		if wait = blocked(); wait > 0 {
+			return
+		}
+		ok = bcrypt.CompareHashAndPassword(h, []byte(pass)) == nil && u != nil && hash != nil
+		if !ok {
+			s.limPair.Hit(k1)
+			s.limEmail.Hit(k2)
+			s.limIP.Hit(k3)
+		}
+	}); err != nil {
 		s.authFail(w, err)
 		return
 	}
-	if !ok || u == nil || hash == nil {
-		s.limPair.Hit(k1)
-		s.limEmail.Hit(k2)
-		s.limIP.Hit(k3)
+	if wait > 0 {
+		tooMany(wait)
+		return
+	}
+	if !ok {
 		s.authFail(w, errCreds)
 		return
 	}
@@ -249,7 +260,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request, email, pass stri
 // or while its child was never used (the response did not reach the client); otherwise it counts as stolen and the session is closed.
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request, tok string) {
 	ctx := r.Context()
-	ip := "r:" + clientFrom(ctx).IP.String()
+	ip := "r:" + visitorKey(ctx)
 	if d := s.limIP.Blocked(ip); d > 0 {
 		authErr(w, 429, "over_request_rate_limit", "Request rate limit reached")
 		return
@@ -707,9 +718,13 @@ func (s *Server) authAdmin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) authRoutes(m *http.ServeMux) {
 	key := func(h http.HandlerFunc) http.HandlerFunc { // every call needs a valid API key
 		return func(w http.ResponseWriter, r *http.Request) {
-			if k := s.keys.find(r.Header.Get("Apikey")); k == nil || k.Kind == "agent" {
+			k := s.keys.find(r.Header.Get("Apikey"))
+			if k == nil || k.Kind == "agent" {
 				authErr(w, 401, "no_authorization", "Invalid API key")
 				return
+			}
+			if k.Kind == "secret" {
+				r = forVisitor(r)
 			}
 			h(w, r)
 		}

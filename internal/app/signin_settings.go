@@ -26,6 +26,15 @@ type providerSettings struct {
 	ClientID string `json:"client_id"`
 }
 
+// mailLimits are emails per hour: those one internet address may ask for, and those of the whole project.
+type mailLimits struct {
+	PerIP int `json:"mails_per_ip"`
+	Total int `json:"mails_total"`
+}
+
+// One connection sends the emails of a project one after the other, about one each second: a higher limit would only fill the queue.
+var defaultMails, mostMails = mailLimits{30, 500}, mailLimits{1000, 3000}
+
 // signInSettings is what the owner of a project decides about its users. Everything is off by default:
 // accounts are opened by an administrator until sign-up is turned on.
 type signInSettings struct {
@@ -40,6 +49,7 @@ type signInSettings struct {
 	SMTP        mailServer       `json:"smtp"`
 	Google      providerSettings `json:"google"`
 	GitHub      providerSettings `json:"github"`
+	Limits      mailLimits       `json:"limits"`
 }
 
 type signInSecrets struct {
@@ -56,7 +66,7 @@ type signIn struct {
 func (c *signIn) mail() bool { return c.SMTP.Host != "" && c.SenderEmail != "" }
 
 func (h *Hub) loadSignIn(ctx context.Context, p *Project) (*signIn, error) {
-	c := &signIn{signInSettings: signInSettings{Confirm: true, Language: "en", Redirects: []string{}}}
+	c := &signIn{signInSettings: signInSettings{Confirm: true, Language: "en", Redirects: []string{}, Limits: defaultMails}}
 	var b, sealed []byte
 	err := h.db.QueryRow(ctx, "select settings, secrets from project_sign_in where project_id = $1", p.ID).Scan(&b, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -202,6 +212,12 @@ func (c *signIn) check() error {
 	if (c.Signup || c.MagicLink || c.Google.Enabled || c.GitHub.Enabled) && c.SiteURL == "" {
 		return bad("Enter the address of your site: people return to it after signing in")
 	}
+	if l := c.Limits; l.PerIP < 1 || l.PerIP > mostMails.PerIP || l.Total < 1 || l.Total > mostMails.Total {
+		return bad("Allow 1 to 1000 emails per hour for one internet address, and up to 3000 for the project")
+	}
+	if c.Limits.PerIP > c.Limits.Total {
+		return bad("One internet address cannot be allowed more emails than the whole project")
+	}
 	return nil
 }
 
@@ -215,13 +231,13 @@ func (s *Server) signInRoutes(h func(pattern, scope string, fn adminFn)) {
 	})
 	h("PUT /sign-in", "settings", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
 		in, err := body[struct {
-			Settings                                    *signInSettings
+			Settings                                    json.RawMessage
 			SMTP_password, Google_secret, GitHub_secret string
 		}](w, r, 64<<10)
 		if err != nil {
 			return nil, err
 		}
-		if in.Settings == nil {
+		if len(in.Settings) == 0 || string(in.Settings) == "null" {
 			return nil, &httpError{400, "empty", "Nothing to save"}
 		}
 		s.signInEdit.Lock()
@@ -229,7 +245,11 @@ func (s *Server) signInRoutes(h func(pattern, scope string, fn adminFn)) {
 		ctx, stop := settled(ctx)
 		defer stop()
 		old := s.signInCfg.Load()
-		c := &signIn{signInSettings: *in.Settings, secrets: old.secrets}
+		// A client of an older version does not know the limits: what it leaves out stays as it is
+		c := &signIn{signInSettings: signInSettings{Limits: old.Limits}, secrets: old.secrets}
+		if json.Unmarshal(in.Settings, &c.signInSettings) != nil {
+			return nil, &httpError{400, "bad_json", "The request body is not valid JSON"}
+		}
 		if c.Redirects == nil {
 			c.Redirects = []string{}
 		}
@@ -248,7 +268,7 @@ func (s *Server) signInRoutes(h func(pattern, scope string, fn adminFn)) {
 				s.signInCfg.Store(c)
 			}
 		}
-		s.audit(ctx, p.Name, "settings.sign_in", "", map[string]any{"signup": c.Signup, "confirm": c.Confirm, "magic_link": c.MagicLink, "google": c.Google.Enabled, "github": c.GitHub.Enabled, "smtp": c.SMTP.Host}, err)
+		s.audit(ctx, p.Name, "settings.sign_in", "", map[string]any{"signup": c.Signup, "confirm": c.Confirm, "magic_link": c.MagicLink, "google": c.Google.Enabled, "github": c.GitHub.Enabled, "smtp": c.SMTP.Host, "mails_per_ip": c.Limits.PerIP, "mails_total": c.Limits.Total}, err)
 		if err != nil {
 			return nil, err
 		}

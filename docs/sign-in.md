@@ -21,6 +21,7 @@ const db = createClient("https://db.example.com/p/shop", "bh_publishable_...");
 | Site address | Where people return after signing in or opening a link. |
 | Other return addresses | More addresses that are allowed; see [below](#return-addresses). |
 | Email server | SMTP server, account and sender; needed for confirmation, links and password resets. |
+| Emails per hour | How many emails one internet address and the whole project may ask for; see [limits](#limits). |
 | Google and GitHub | Client ID and client secret of your own app there. |
 
 Keep **Confirm new addresses** on if you use Google, GitHub or email links together with passwords. Without it somebody can open an account with the address of another person, set a password, and keep access when the real owner signs in later.
@@ -168,13 +169,28 @@ With `@supabase/ssr`, or with `auth: { flowType: "pkce" }`, the browser returns 
 await db.auth.exchangeCodeForSession(code);
 ```
 
+If people sign in through your server instead of their browser, all of them come from one address, the one of your server, and share the [limits](#limits). Name the visitor in the header `Sb-Forwarded-For`, together with the secret key:
+
+```js
+const visitor = createClient("https://db.example.com/p/shop", process.env.BASEHIVE_SECRET_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { headers: { "Sb-Forwarded-For": visitorAddress } }, // a new client for each request
+});
+await visitor.auth.signInWithPassword({ email, password });
+```
+
+- Use this client only to sign people in. The secret key passes your row policies as long as nobody is signed in.
+- Take the address from your host or your own proxy, such as `x-forwarded-for` on Vercel. If visitors can set it themselves, they can escape the limits.
+- Send one address. Of several the last one counts, because a visitor can invent the earlier ones; Supabase takes the first. Without a readable address, or with the publishable key, BaseHive goes by the connection.
+- The header changes who the limits count and the address stored with the session, nothing else. [Access rules](configuration.md#access) still look at the address of your server.
+
 ## Adding people yourself
 
 In the panel: **Users > Add a user**, or **Users > Invite by email**. On your server, with the secret key:
 
 ```js
 const admin = createClient("https://db.example.com/p/shop", process.env.BASEHIVE_SECRET_KEY, {
-  auth: { persistSession: false },
+  auth: { persistSession: false, autoRefreshToken: false },
 });
 await admin.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { role: "editor" } });
 await admin.auth.admin.inviteUserByEmail(email);
@@ -200,11 +216,15 @@ The types are `signup`, `invite`, `magiclink`, `recovery` and `email_change_new`
 | What | Limit |
 | --- | --- |
 | Emails to one address | 1 per minute |
-| Emails asked for from one IP address | 30 per hour |
-| Emails of one project | 500 per hour |
+| Emails asked for from one IP address | 30 per hour, up to 1000 |
+| Emails of one project | 500 per hour, up to 3000 |
 | Failed sign-ins for one email address | 8 in 5 minutes from one IP address, 40 in 15 minutes in total |
 | Failed sign-ins from one IP address | 120 in 5 minutes |
 | Wrong codes of an authenticator app | 5 in a row |
+
+You change the two limits for emails under **Project settings > Sign-in & email > Emails per hour**. People on the same Wi-Fi or behind the same mobile network often share one IP address: a café where guests sign in by email needs more than 30. IPv6 addresses count as one per network (`/64`).
+
+Keep the limit of the project well above the one for an address: whoever uses it up stops the emails for everybody until the hour is over. Invitations and notices about a changed address are sent without counting. At most 1000 emails wait at a time; the panel shows when further ones could not be sent. The counts for emails and passwords start again when the server restarts.
 
 Access tokens are valid for one hour; the client renews them by itself.
 

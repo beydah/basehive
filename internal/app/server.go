@@ -31,18 +31,35 @@ type Server struct {
 	hashSlots               chan struct{}
 	dummyHash               []byte
 	trash                   chan struct{}
-	limPair                 *Limiter // email + address
-	limEmail                *Limiter
-	limIP                   *Limiter
-	limMail                 *Limiter // emails to one address, asked for by one visitor, of the whole project
-	limMailIP               *Limiter
-	limMailAll              *Limiter
-	limAI                   *Limiter     // questions to the AI provider, per person or address
-	api                     http.Handler // /rest/v1, /auth/v1, /storage/v1, /realtime/v1
-	admin                   http.Handler // the project part of the management API
-	ctx                     context.Context
-	cancel                  context.CancelFunc
-	wg                      sync.WaitGroup
+	*limits
+	api    http.Handler // /rest/v1, /auth/v1, /storage/v1, /realtime/v1
+	admin  http.Handler // the project part of the management API
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// limits count attempts, emails and questions of one project. They stay with its slot: a project must not forget them when it goes to sleep.
+type limits struct {
+	limPair    *Limiter // email + address
+	limEmail   *Limiter
+	limIP      *Limiter
+	limMail    *Limiter // emails to one address, asked for by one visitor, of the whole project
+	limMailIP  *Limiter
+	limMailAll *Limiter
+	limAI      *Limiter // questions to the AI provider, per person or address
+	mailGate   sync.Mutex
+}
+
+func newLimits() *limits {
+	return &limits{limPair: NewLimiter(8, 5*time.Minute), limEmail: NewLimiter(40, 15*time.Minute), limIP: NewLimiter(120, 5*time.Minute),
+		limMail: NewLimiter(1, time.Minute), limMailIP: NewLimiter(defaultMails.PerIP, time.Hour), limMailAll: NewLimiter(defaultMails.Total, time.Hour), limAI: NewLimiter(60, time.Minute)}
+}
+
+func (l *limits) forget() {
+	for _, x := range []*Limiter{l.limPair, l.limEmail, l.limIP, l.limMail, l.limMailIP, l.limMailAll, l.limAI} {
+		x.forget()
+	}
 }
 
 func (s *Server) project() *Project { return s.slot.meta.Load() }
@@ -95,9 +112,7 @@ func openServer(ctx context.Context, h *Hub, x *slot, p *Project) (*Server, erro
 		return nil, err
 	}
 	db.slots = h.apiSlots
-	s := &Server{hub: h, slot: x, cfg: cfg, db: db, signer: sg, hashSlots: h.hashSlots, dummyHash: h.dummyHash, trash: make(chan struct{}, 1),
-		limPair: NewLimiter(8, 5*time.Minute), limEmail: NewLimiter(40, 15*time.Minute), limIP: NewLimiter(120, 5*time.Minute),
-		limMail: NewLimiter(1, time.Minute), limMailIP: NewLimiter(30, time.Hour), limMailAll: NewLimiter(500, time.Hour), limAI: NewLimiter(60, time.Minute), mail: newMailer()}
+	s := &Server{hub: h, slot: x, cfg: cfg, db: db, signer: sg, hashSlots: h.hashSlots, dummyHash: h.dummyHash, trash: make(chan struct{}, 1), limits: x.limits, mail: newMailer()}
 	s.ctx, s.cancel = context.WithCancel(h.ctx)
 	s.rt = newRealtime(s)
 	s.hooks = &hookWorker{s: s, wake: make(chan struct{}, 1)}

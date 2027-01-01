@@ -54,6 +54,7 @@ type Hub struct {
 	dummyHash                      []byte
 	limAdmin                       *Limiter
 	limInvite                      *Limiter
+	codeGate                       sync.Mutex
 	started                        time.Time
 	ctx                            context.Context
 	inner                          *http.ServeMux // internal calls of the MCP tools
@@ -103,6 +104,7 @@ type slot struct {
 	ready   bool          // roles were synced once in this process
 	usage   usage
 	log     requestLog
+	limits  *limits
 }
 
 func (h *Hub) projectConfig(p *Project) *Config {
@@ -184,7 +186,7 @@ func (h *Hub) loadProjects(ctx context.Context) error {
 	for _, p := range ps {
 		x := old[p.ID]
 		if x == nil {
-			x = &slot{last: time.Now()}
+			x = &slot{last: time.Now(), limits: newLimits()}
 		}
 		x.meta.Store(p)
 		m[p.Ref] = x
@@ -305,6 +307,7 @@ func (h *Hub) sleepLoop(ctx context.Context) {
 		case <-t.C:
 		}
 		for _, x := range h.slots() {
+			x.limits.forget()
 			x.mu.Lock()
 			srv := x.srv
 			if srv == nil || x.busy != nil || x.n > 0 || time.Since(x.last) < h.cfg.IdleAfter || srv.awake() {

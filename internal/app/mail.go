@@ -36,7 +36,7 @@ type mailer struct {
 	err     string
 }
 
-func newMailer() *mailer { return &mailer{queue: make(chan message, 200)} }
+func newMailer() *mailer { return &mailer{queue: make(chan message, mostMails.PerIP)} }
 
 func (m *mailer) lastError() string { m.mu.Lock(); defer m.mu.Unlock(); return m.err }
 
@@ -44,7 +44,10 @@ func (m *mailer) add(x message) {
 	select {
 	case m.queue <- x:
 		m.pending.Add(1)
-	default:
+	default: // whoever asked is not told: the answer would show which addresses have an account
+		m.mu.Lock()
+		m.err = "too many emails are waiting, some were not sent"
+		m.mu.Unlock()
 		slog.Warn("mail queue is full, email dropped")
 	}
 }

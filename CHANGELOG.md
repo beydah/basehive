@@ -4,6 +4,10 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.3.2] - 2027-01-01
+
+For everybody who moves from Supabase or opens projects from a backup.
+
 ### Fixed
 
 - Functions that everybody may call (`PUBLIC`) arrived closed after a move from Supabase and in a project opened from a backup. Row policies that call such a function then refused every read. If this happened to you, run `grant execute on function <name> to public`.

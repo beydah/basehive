@@ -1,8 +1,9 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { admin, BASE, PROJECT, suffix } from "./helpers.mjs";
+import { admin, BASE, PROJECT, suffix, until } from "./helpers.mjs";
 
 // The MCP server is tried with the official client: can an agent build an app from start to end
 const agentKey = async (scopes, project = PROJECT) =>
@@ -134,4 +135,46 @@ test("transport rules: identity, origin, method", async () => {
     (await (await send({ body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "none" }) })).json()).error.code,
     -32601,
   );
+});
+
+test("an agent reads documents and keeps a memory", async () => {
+  const ref = `mcp-docs-${suffix}`,
+    full = await connect(fullKey);
+  await invoke(full, "create_project", { name: "Knowledge", ref });
+  try {
+    const c = await connect(await agentKey(["read", "data", "schema", "memory"], ref)),
+      names = (await c.listTools()).tools.map((x) => x.name);
+    for (const t of ["search_documents", "add_document", "remember", "recall", "forget"])
+      assert.ok(names.includes(t), t);
+    const panel =
+      process.env.BASEHIVE_PANEL ??
+      new URL("../internal/app/panel/assets", import.meta.url).pathname.replace(/^\/(\w:)/, "$1");
+    await invoke(c, "apply_migration", {
+      name: "template_rag",
+      sql: readFileSync(panel + "/templates/rag.sql", "utf8"),
+    });
+    await until(async () =>
+      invoke(c, "add_document", { title: "House rules", text: "Quiet hours start at ten.", source: "rules.md" }).catch(
+        () => false,
+      ),
+    );
+    const found = await invoke(c, "search_documents", { query: "When do the quiet hours start?", limit: 3 });
+    assert.deepEqual([found.mode, found.results[0].source], ["words", "rules.md"]);
+    const { id } = await invoke(c, "remember", {
+      content: "Prefers metric units",
+      kind: "preference",
+      said_by: "person",
+    });
+    assert.equal((await invoke(c, "recall", { query: "Which units?" })).memories[0].id, id);
+    assert.equal((await invoke(c, "forget", { id })).deleted, 1);
+    assert.equal((await invoke(c, "recall", {})).memories.length, 0);
+    await c.close();
+    const reader = await connect(await agentKey(["read"], ref));
+    assert.ok(!(await reader.listTools()).tools.some((x) => x.name === "recall"));
+    await reader.close();
+  } finally {
+    await full.close();
+    await admin(`/projects/${ref}`, { method: "DELETE", body: { confirm: ref } });
+    await admin(`/projects/${ref}/permanent`, { method: "DELETE", body: { confirm: ref } });
+  }
 });

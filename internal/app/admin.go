@@ -330,6 +330,15 @@ func (s *Server) adminRoutes() http.Handler {
 		if !p.can("users") || !p.can("keys") { // the dump also contains password hashes
 			return nil, &httpError{403, "missing_scope", "Downloading a backup also needs the users and keys permissions"}
 		}
+		if !p.mayReview() { // and the memory of agents
+			var used bool
+			if err := s.db.Sys.QueryRow(ctx, "select exists (select from basehive.memories) or exists (select from basehive.memories_forgotten)").Scan(&used); err != nil {
+				return nil, err
+			}
+			if used {
+				return nil, &httpError{403, "missing_scope", "This project holds memories of agents. Downloading a backup also needs the permission to review them."}
+			}
+		}
 		if f == "backup.tar" {
 			return nil, s.sendBackup(ctx, p, w, id)
 		}
@@ -359,6 +368,14 @@ func (s *Server) adminRoutes() http.Handler {
 	s.cronRoutes(h)
 	s.signInRoutes(h)
 	s.hookRoutes(h)
+	s.aiRoutes(h)
+	s.documentRoutes(h)
+	s.memoryRoutes(h)
+	s.queueRoutes(h)
+	h("GET /openapi", "read", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
+		tables, funcs, err := s.reachable(ctx, "service_role")
+		return openAPI(s.project().Name, s.cfg.URL, tables, funcs), err
+	})
 
 	// Saved queries
 	h("GET /queries", "read", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {

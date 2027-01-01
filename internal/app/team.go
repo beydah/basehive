@@ -18,13 +18,15 @@ import (
 )
 
 // Permissions of a project. A person is owner, developer or viewer in a project; an agent key can do only what it was granted.
-var allScopes = []string{"read", "data", "schema", "users", "keys", "storage", "settings", "backup"}
+var allScopes = []string{"read", "data", "schema", "users", "keys", "storage", "settings", "backup", "memory"}
 
 var roleScopes = map[string][]string{
 	"owner":     allScopes,
-	"developer": {"read", "data", "schema", "users", "keys", "storage", "backup"},
-	"viewer":    {"read"},
+	"developer": {"read", "data", "schema", "users", "keys", "storage", "backup", "memory"},
+	"viewer":    {"read", "memory"},
 }
+
+// memory_review (seeing what the agents of others remember) is switched on for a person by an administrator. It is in no role and never given to an agent.
 
 // Permissions above projects: projects (create, delete), server (access), members (team). The last two are never given to agents.
 var globalScopes = []string{"projects", "server", "members"}
@@ -40,6 +42,7 @@ type principal struct {
 	project  string            // an agent key bound to this project only
 	hash     []byte
 	exp      *time.Time // expiry of the agent key
+	review   bool       // may see the memory of others
 }
 
 func (p *principal) can(scope string) bool { return scope == "" || slices.Contains(p.Scopes, scope) }
@@ -60,6 +63,9 @@ func (p *principal) in(id string) *principal {
 		if q.Scopes == nil {
 			return nil
 		}
+	}
+	if p.review {
+		q.Scopes = append(slices.Clone(q.Scopes), "memory_review")
 	}
 	return &q
 }
@@ -308,10 +314,10 @@ func (h *Hub) who(r *http.Request) (*principal, error) {
 	var name, email *string
 	var admin *bool
 	var ids, roles []string
-	err := h.db.QueryRow(r.Context(), `select s.kind, coalesce(s.member_id::text, ''), m.name, m.email, m.admin,
+	err := h.db.QueryRow(r.Context(), `select s.kind, coalesce(s.member_id::text, ''), m.name, m.email, m.admin, coalesce(m.memory_review, false),
 		array(select project_id::text from member_projects where member_id = s.member_id order by project_id), array(select role from member_projects where member_id = s.member_id order by project_id)
 		from sessions s left join members m on m.id = s.member_id where s.hash = $1 and s.expires_at > now() and (s.member_id is null or not m.disabled)`, p.hash).
-		Scan(&kind, &p.MemberID, &name, &email, &admin, &ids, &roles)
+		Scan(&kind, &p.MemberID, &name, &email, &admin, &p.review, &ids, &roles)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && cookie != (kind == "panel") {
 		return nil, unauth
 	}
@@ -322,7 +328,7 @@ func (h *Hub) who(r *http.Request) (*principal, error) {
 		return nil, &httpError{403, "bad_origin", "The request does not come from the panel"}
 	}
 	if p.MemberID == "" {
-		p.Kind, p.Name, p.Admin = "root", "admin", true
+		p.Kind, p.Name, p.Admin, p.review = "root", "admin", true, true
 	} else {
 		p.Kind, p.Name, p.Email, p.Admin = "member", *name, *email, *admin
 		for i := range ids {
@@ -359,6 +365,7 @@ type memberIn struct {
 	Email, Name string
 	Admin       *bool
 	Disabled    *bool
+	Review      *bool             `json:"memory_review"`
 	Projects    map[string]string // project -> role
 }
 
@@ -410,7 +417,7 @@ func (h *Hub) trimAgentKeys(ctx context.Context, tx pgx.Tx, member string) error
 }
 
 func (h *Hub) memberRoutes(on func(pattern, scope string, fn adminFn)) {
-	const sel = `select m.id, m.email, m.name, m.admin, m.disabled, m.password_hash is not null as joined, m.invite_expires, m.created_at, m.last_login_at,
+	const sel = `select m.id, m.email, m.name, m.admin, m.disabled, m.memory_review, m.password_hash is not null as joined, m.invite_expires, m.created_at, m.last_login_at,
 		(select coalesce(json_object_agg(p.ref, mp.role), '{}') from member_projects mp join projects p on p.id = mp.project_id where mp.member_id = m.id) as projects from members m`
 	on("GET /members", "members", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
 		return h.rowsJSON(ctx, sel+" order by m.name")
@@ -459,7 +466,7 @@ func (h *Hub) memberRoutes(on func(pattern, scope string, fn adminFn)) {
 		}
 		var email string
 		err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
-			if err := tx.QueryRow(ctx, "update members set name = coalesce(nullif($2, ''), name), admin = coalesce($3, admin), disabled = coalesce($4, disabled) where id = $1 returning email", id, clipText(strings.TrimSpace(in.Name), 80), in.Admin, in.Disabled).Scan(&email); err != nil {
+			if err := tx.QueryRow(ctx, "update members set name = coalesce(nullif($2, ''), name), admin = coalesce($3, admin), disabled = coalesce($4, disabled), memory_review = coalesce($5, memory_review) where id = $1 returning email", id, clipText(strings.TrimSpace(in.Name), 80), in.Admin, in.Disabled, in.Review).Scan(&email); err != nil {
 				return err
 			}
 			if in.Disabled != nil && *in.Disabled {

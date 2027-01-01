@@ -193,7 +193,9 @@ func (h *Hub) wipeClone(ctx context.Context, p *Project, withData bool) error {
 		return hideDSN(err)
 	}
 	defer sys.Close(context.Background())
-	q := "delete from basehive.api_keys; delete from auth.refresh_tokens; delete from auth.sessions; truncate basehive.webhook_queue; truncate cron.job_run_details; truncate basehive.webhook_log;"
+	q := "delete from basehive.api_keys; delete from auth.refresh_tokens; delete from auth.sessions; truncate basehive.webhook_queue; truncate cron.job_run_details; truncate basehive.webhook_log;" +
+		// What people told their agents stays where they said it, and work waiting in a queue must not be done twice
+		"truncate basehive.memories, basehive.memories_forgotten, basehive.embed_queue, basehive.ai_usage; truncate pgmq.messages;"
 	if _, err := sys.Exec(ctx, q); err != nil {
 		return hideDSN(err)
 	}

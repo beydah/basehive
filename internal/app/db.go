@@ -141,7 +141,7 @@ func (d *DB) Reload(ctx context.Context) error {
 		slog.Warn("realtime triggers could not be synced", "error", err)
 	}
 	var raw []byte
-	if err := d.Sys.QueryRow(ctx, schemaSQL, []string{"public"}).Scan(&raw); err != nil {
+	if err := d.Sys.QueryRow(ctx, schemaSQL, []string{"public", "pgmq_public"}).Scan(&raw); err != nil {
 		return err
 	}
 	var s struct {
@@ -203,7 +203,7 @@ where (w.oid is null) or (h.oid is null and w.pk is not null)`)
 	return nil
 }
 
-// Listen receives schema, realtime, scheduled job and webhook notifications over one connection.
+// Listen receives schema, realtime, scheduled job, webhook and vector notifications over one connection.
 func (d *DB) Listen(ctx context.Context, c *Config, onEvent func(channel string, payload []byte), onReset func()) {
 	for ctx.Err() == nil {
 		err := func() error {
@@ -212,7 +212,7 @@ func (d *DB) Listen(ctx context.Context, c *Config, onEvent func(channel string,
 				return hideDSN(err)
 			}
 			defer conn.Close(context.Background())
-			if _, err := conn.Exec(ctx, "listen pgrst; listen basehive_rt; listen basehive_cron; listen basehive_hook"); err != nil {
+			if _, err := conn.Exec(ctx, "listen pgrst; listen basehive_rt; listen basehive_cron; listen basehive_hook; listen basehive_embed"); err != nil {
 				return err
 			}
 			if err := d.Reload(ctx); err != nil {

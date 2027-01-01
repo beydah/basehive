@@ -109,13 +109,20 @@ func parsePrefer(h []string) prefer {
 	return p
 }
 
-func (s *Server) profile(r *http.Request) *rest.APIError {
-	for _, h := range []string{"Accept-Profile", "Content-Profile"} {
-		if v := r.Header.Get(h); v != "" && v != "public" {
-			return rest.Errf(406, "PGRST106", "Invalid schema: %s", v)
-		}
+// profile is the schema of a request: db.schema("pgmq_public") reaches the queues, everything else is public.
+func (s *Server) profile(r *http.Request) (string, *rest.APIError) {
+	h := "Content-Profile"
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		h = "Accept-Profile"
 	}
-	return nil
+	switch v := r.Header.Get(h); v {
+	case "", "public":
+		return "public", nil
+	case "pgmq_public":
+		return v, nil
+	default:
+		return "", rest.Errf(406, "PGRST106", "Invalid schema: %s", v)
+	}
 }
 
 func rangeHeader(r *http.Request) (from, to int) {
@@ -141,8 +148,9 @@ func rangeHeader(r *http.Request) (from, to int) {
 
 func (s *Server) restHandler(w http.ResponseWriter, r *http.Request) {
 	id, e := s.requestIdentity(r)
+	schema := ""
 	if e == nil {
-		e = s.profile(r)
+		schema, e = s.profile(r)
 	}
 	if e != nil {
 		restErr(w, e)
@@ -173,11 +181,11 @@ func (s *Server) restHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var st *rest.Stmt
 	if fn != "" {
-		st, e = s.rpc(c, r, fn, body, o, get)
+		st, e = s.rpc(c, r, schema, fn, body, o, get)
 	} else {
-		t := c.Table("public", name)
+		t := c.Table(schema, name)
 		if t == nil {
-			restErr(w, rest.Errf(404, "PGRST205", "Could not find the table 'public.%s' in the schema cache", name))
+			restErr(w, rest.Errf(404, "PGRST205", "Could not find the table '%s.%s' in the schema cache", schema, name))
 			return
 		}
 		var q *rest.Query
@@ -313,13 +321,13 @@ func (s *Server) writeRest(w http.ResponseWriter, r *http.Request, res *result, 
 	}
 }
 
-func (s *Server) rpc(c *rest.Cache, r *http.Request, fn string, body []byte, o rest.Opts, get bool) (*rest.Stmt, *rest.APIError) {
+func (s *Server) rpc(c *rest.Cache, r *http.Request, schema, fn string, body []byte, o rest.Opts, get bool) (*rest.Stmt, *rest.APIError) {
 	given := map[string]bool{}
 	var args []byte
 	vals := r.URL.Query()
 	if get {
 		names := map[string]string{}
-		for _, f := range c.Overloads("public", fn) {
+		for _, f := range c.Overloads(schema, fn) {
 			for _, a := range f.Args {
 				names[a.Name] = a.Type
 			}
@@ -348,7 +356,7 @@ func (s *Server) rpc(c *rest.Cache, r *http.Request, fn string, body []byte, o r
 		}
 		args = body
 	}
-	f, e := c.Pick("public", fn, given)
+	f, e := c.Pick(schema, fn, given)
 	if e != nil {
 		return nil, e
 	}

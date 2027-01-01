@@ -114,7 +114,21 @@ test("a member cannot make an agent key beyond its own rights; a lower role clos
       token: u.session,
       body: { name: "member " + suffix, kind: "agent", scopes },
     });
-  await assert.rejects(make(viewer, ["read"]), (x) => x.status === 403);
+  await assert.rejects(make(viewer, ["read", "data"]), (x) => x.status === 403);
+  for (const kind of ["publishable", "secret"])
+    await assert.rejects(
+      admin(`/projects/${P1}/keys`, { method: "POST", token: viewer.session, body: { name: "x", kind } }),
+      (x) => x.status === 403,
+    );
+  const own = await make(viewer, ["read"]), // everybody may connect their own agents
+    list = (u) => admin(`/projects/${P1}/keys`, { token: u.session });
+  assert.deepEqual([(await list(viewer)).agents.length, (await list(viewer)).app.length], [1, 0]);
+  const foreign = (await make(developer, ["read"])).info.id,
+    drop = (id) => admin(`/projects/${P1}/keys/${id}`, { method: "DELETE", token: viewer.session });
+  await assert.rejects(drop(foreign), (x) => x.status === 404);
+  await assert.rejects(admin(`/projects/${P1}/keys`, { token: own.key }), (x) => x.status === 403);
+  await drop(own.info.id);
+  assert.equal(await attempt(own.key, `/projects/${P1}/schema`), 401);
   await assert.rejects(make(developer, ["read", "settings"]), (x) => x.status === 403);
   const k = await make(developer, ["read", "schema"]);
   assert.equal(await attempt(k.key, `/projects/${P1}/schema`), 200);

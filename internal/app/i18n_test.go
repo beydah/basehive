@@ -67,6 +67,13 @@ func serverTexts(t *testing.T) (needed, known map[string]string) {
 				if id, ok := x.Type.(*ast.Ident); ok && (id.Name == "httpError" || id.Name == "authError") && len(x.Elts) == 3 {
 					need(x.Elts[2])
 				}
+				if id, ok := x.Type.(*ast.Ident); ok && (id.Name == "aiError" || id.Name == "finding") && len(x.Elts) > 0 {
+					if kv, ok := x.Elts[0].(*ast.KeyValueExpr); ok {
+						need(kv.Value)
+					} else {
+						need(x.Elts[0])
+					}
+				}
 			case *ast.CallExpr:
 				name := ""
 				switch g := x.Fun.(type) {

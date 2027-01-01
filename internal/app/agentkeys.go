@@ -1,7 +1,9 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -92,20 +94,38 @@ func (h *Hub) revokeAgentKey(ctx context.Context, project, id string) (string, e
 
 // keyRoutes covers the app keys of a project (stored in its database) and the agent keys limited to it (stored in the hub).
 func (s *Server) keyRoutes(h func(pattern, scope string, fn adminFn)) {
-	h("GET /keys", "keys", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
+	// Everybody on the team may connect their own agents, within their own permissions. All other keys need the permission "keys".
+	own := func(p *principal) error {
+		if p.can("keys") || p.Kind != "agent" && p.MemberID != "" {
+			return nil
+		}
+		return &httpError{403, "missing_scope", "This action needs the \"keys\" permission"}
+	}
+	h("GET /keys", "", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
+		if err := own(p); err != nil {
+			return nil, err
+		}
 		s.keys.flush(ctx, s.db)
 		s.hub.agents.flush(ctx, s.hub.db)
-		app, err := s.rowsJSON(ctx, "select id, name, kind, hint, scopes, created_by, created_at, expires_at, revoked_at, last_used_at from basehive.api_keys where kind <> 'agent' order by revoked_at is not null, created_at desc limit 300")
+		app, mine := json.RawMessage("[]"), p.MemberID
+		var err error
+		if p.can("keys") {
+			mine = ""
+			app, err = s.rowsJSON(ctx, "select id, name, kind, hint, scopes, created_by, created_at, expires_at, revoked_at, last_used_at from basehive.api_keys where kind <> 'agent' order by revoked_at is not null, created_at desc limit 300")
+		}
 		if err != nil {
 			return nil, err
 		}
-		ag, err := s.hub.rowsJSON(ctx, "select id, name, 'agent' as kind, hint, scopes, created_by, created_at, expires_at, revoked_at, last_used_at from agent_keys where project_id = $1 order by revoked_at is not null, created_at desc limit 300", s.project().ID)
+		ag, err := s.hub.rowsJSON(ctx, "select id, name, 'agent' as kind, hint, scopes, created_by, created_at, expires_at, revoked_at, last_used_at from agent_keys where project_id = $1 and ($2 = '' or member_id::text = $2) order by revoked_at is not null, created_at desc limit 300", s.project().ID, mine)
 		return map[string]any{"app": app, "agents": ag, "mcp_url": s.hub.mcpURL(s.project())}, err
 	})
-	h("POST /keys", "keys", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
+	h("POST /keys", "", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
 		in, err := body[keyIn](w, r, 16<<10)
 		if err != nil {
 			return nil, err
+		}
+		if err := own(p); err != nil || in.Kind != "agent" && !p.can("keys") {
+			return nil, cmp.Or[error](err, &httpError{403, "missing_scope", "This action needs the \"keys\" permission"})
 		}
 		switch in.Kind {
 		case "agent":
@@ -129,10 +149,19 @@ func (s *Server) keyRoutes(h func(pattern, scope string, fn adminFn)) {
 		}
 		return map[string]any{"key": tok, "info": k, "note": keyNote}, nil
 	})
-	h("DELETE /keys/{id}", "keys", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
+	h("DELETE /keys/{id}", "", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
 		id := r.PathValue("id")
 		if !isUUID(id) {
 			return nil, errNotFound
+		}
+		if err := own(p); err != nil {
+			return nil, err
+		}
+		if !p.can("keys") {
+			var mine bool
+			if err := s.hub.db.QueryRow(ctx, "select exists (select from agent_keys where id = $1 and project_id = $2 and member_id::text = $3)", id, s.project().ID, p.MemberID).Scan(&mine); err != nil || !mine {
+				return nil, cmp.Or[error](err, errNotFound)
+			}
 		}
 		// Nobody can revoke a key with more permissions than their own
 		var kind string

@@ -41,6 +41,7 @@ type Config struct {
 	IdleAfter    time.Duration // a project goes to sleep after this long without requests
 	TrashDays    int
 	ImportHosts  []string   // imports from the panel are only allowed from databases on these hosts
+	AIHosts      []string   // AI providers in the private network that projects may use, for example ollama:11434
 	AccessFirst  AccessRule // access that applies until settings are saved in the panel
 	AccessReset  bool
 	TZ           *time.Location
@@ -87,7 +88,7 @@ func LoadConfig() (*Config, error) {
 		MaxUpload: int64(envInt("MAX_UPLOAD_MB", 50)) << 20, MaxBody: int64(envInt("MAX_BODY_MB", 10)) << 20, MaxRows: envInt("MAX_ROWS", 1000),
 		BackupHour: envInt("BACKUP_HOUR", 3), BackupKeep: envInt("BACKUP_KEEP", 7), AccessReset: env("ACCESS_RESET", "") == "1", AccessFirst: firstAccess(env("ACCESS_DEFAULT", "")),
 		Database: "basehive_control", MaxProjects: envInt("MAX_PROJECTS", 10), IdleAfter: time.Duration(max(envInt("IDLE_MINUTES", 10), 1)) * time.Minute, TrashDays: max(envInt("TRASH_DAYS", 7), 1),
-		ImportHosts: list(env("IMPORT_HOSTS", ".supabase.co,.supabase.com")),
+		ImportHosts: list(env("IMPORT_HOSTS", ".supabase.co,.supabase.com")), AIHosts: list(env("AI_HOSTS", "")),
 	}
 	c.Master = c.Secret
 	var e []string

@@ -29,6 +29,8 @@ create extension if not exists vector schema extensions;
 reset role;
 
 create schema if not exists cron authorization basehive_system;
+create schema if not exists pgmq authorization basehive_system;
+create schema if not exists pgmq_public authorization basehive_system;
 
 -- Query statistics cover the whole cluster: only the system role reads them so that no project sees the queries of another.
 revoke all on extensions.pg_stat_statements, extensions.pg_stat_statements_info from public;

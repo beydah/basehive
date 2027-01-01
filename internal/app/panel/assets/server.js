@@ -33,6 +33,7 @@ import { accessField, auditList } from "./settings.js";
 import { offsiteSection } from "./offsite.js";
 import { updatesSection } from "./updates.js";
 import { addressRow } from "./setup.js";
+import { readyCard } from "./ready.js";
 
 // ---- team ----
 const ROLES = [
@@ -65,7 +66,7 @@ export async function team(c) {
           {},
           icon("info"),
           msg(
-            "The panel only accepts allowed IP addresses. If the person is elsewhere, add their address on the Server page.",
+            "The panel only accepts allowed IP addresses. If the person is elsewhere, add their address under Server > Address and access.",
           ),
         ),
       ],
@@ -352,13 +353,22 @@ export async function agents(c) {
 }
 
 // ---- server ----
-export async function server(c) {
-  const [status, settings, offsite, updates] = await Promise.all([
-      api("/server"),
-      api("/settings"),
-      c.me.admin && offsiteSection(c),
-      updatesSection(c),
-    ]),
+/** One page for each entry of the menu. */
+export const server = (c) => ({ status, access, updates, offsite, limits })[c.path[0]]?.(c) ?? status(c);
+const refreshButton = (c) => button(["reload", msg("Refresh")], () => c.reload());
+const resetNotice = (settings) =>
+  settings.access_reset &&
+  h(
+    "div.notice",
+    {},
+    icon("warning"),
+    msg(
+      "BASEHIVE_ACCESS_RESET is on: access settings are not applied right now. Remove the environment variable when you are done.",
+    ),
+  );
+
+async function status(c) {
+  const [status, settings, ready] = await Promise.all([api("/server"), api("/settings"), readyCard(c.me)]),
     ratioBar = (used, total) =>
       h(
         "div.meter.wide",
@@ -371,53 +381,13 @@ export async function server(c) {
     tile = (name, value, sub, extra) =>
       h("div.tile", {}, h("span.eyebrow", {}, name), h("strong", {}, value), extra, h("span.mute", {}, sub)),
     memoryLimit = status.app.container_limit > 0 && status.app.container_limit < 1e12 ? status.app.container_limit : 0;
-  const panelAccess = accessField(settings.access.panel, settings.your_ip),
-    apiAccess = accessField(settings.access.api, settings.your_ip);
-  const saveAccess = async () => {
-    const access = { panel: panelAccess.get(), api: apiAccess.get() };
-    if (
-      Object.values(access).some((x) => x.mode === "all") &&
-      !(await confirmDialog(
-        msg("Open to the internet?"),
-        msg(
-          "With “Anywhere” the address is open to everyone; sign-in is still protected by the password and the attempt limit.",
-        ),
-        { primary: msg("Open") },
-      ))
-    )
-      return;
-    try {
-      await api("/settings/access", { method: "PUT", body: access });
-    } catch (e) {
-      if (e.body?.code !== "would_lock_out") throw e;
-      if (
-        !(await confirmDialog(
-          msg("You are about to lock yourself out"),
-          msg("{0} To get back in you would have to set BASEHIVE_ACCESS_RESET=1 on the server.", e.message),
-          { primary: msg("Save anyway") },
-        ))
-      )
-        return;
-      await api("/settings/access?force=1", { method: "PUT", body: access });
-    }
-    toast(msg("Access settings saved"));
-    c.reload();
-  };
   return [
     pageHeader(
-      msg("Server"),
+      msg("Status"),
       `BaseHive ${status.app.version.slice(0, 7)}, Postgres ${status.db.version.split(" ")[0]}`,
-      button(["reload", msg("Refresh")], () => c.reload()),
+      refreshButton(c),
     ),
-    settings.access_reset &&
-      h(
-        "div.notice",
-        {},
-        icon("warning"),
-        msg(
-          "BASEHIVE_ACCESS_RESET is on: access settings are not applied right now. Remove the environment variable when you are done.",
-        ),
-      ),
+    resetNotice(settings),
     h(
       "div.tiles",
       {},
@@ -454,63 +424,108 @@ export async function server(c) {
         msg("Backup every night at {0}:15", String(settings.backup_hour).padStart(2, "0")),
       ),
     ),
+    ready,
+  ];
+}
+
+async function access(c) {
+  const settings = await api("/settings");
+  const panelAccess = accessField(settings.access.panel, settings.your_ip),
+    apiAccess = accessField(settings.access.api, settings.your_ip);
+  const saveAccess = async () => {
+    const access = { panel: panelAccess.get(), api: apiAccess.get() };
+    if (
+      Object.values(access).some((x) => x.mode === "all") &&
+      !(await confirmDialog(
+        msg("Open to the internet?"),
+        msg(
+          "With “Anywhere” the address is open to everyone; sign-in is still protected by the password and the attempt limit.",
+        ),
+        { primary: msg("Open") },
+      ))
+    )
+      return;
+    try {
+      await api("/settings/access", { method: "PUT", body: access });
+    } catch (e) {
+      if (e.body?.code !== "would_lock_out") throw e;
+      if (
+        !(await confirmDialog(
+          msg("You are about to lock yourself out"),
+          msg("{0} To get back in you would have to set BASEHIVE_ACCESS_RESET=1 on the server.", e.message),
+          { primary: msg("Save anyway") },
+        ))
+      )
+        return;
+      await api("/settings/access?force=1", { method: "PUT", body: access });
+    }
+    toast(msg("Access settings saved"));
+    c.reload();
+  };
+  return [
+    pageHeader(msg("Address and access"), msg("Where the panel and your apps are found, and who can reach them.")),
+    resetNotice(settings),
     h(
-      "section.stack.tight",
+      "div.settings-card",
       {},
-      h("h2", {}, msg("Address and access")),
-      h(
-        "div.settings-card",
-        {},
-        addressRow(settings),
-        settingRow(
-          msg("Panel and management API"),
-          msg("Who can open this screen, the agents and MCP."),
-          panelAccess.el,
+      addressRow(settings),
+      settingRow(msg("Panel and management API"), msg("Who can open this screen, the agents and MCP."), panelAccess.el),
+      settingRow(
+        msg("App API"),
+        msg(
+          "Where apps can reach the data from. Apps on the same Docker network use http://basehive:8000 when “Internal only” is selected.",
         ),
-        settingRow(
-          msg("App API"),
-          msg(
-            "Where apps can reach the data from. Apps on the same Docker network use http://basehive:8000 when “Internal only” is selected.",
-          ),
-          apiAccess.el,
-        ),
-        h(
-          "div.card-foot",
-          {},
-          h("span.mute", {}, msg("The database port is never opened to the internet, whatever you choose here.")),
-          h("span.push", {}, button(msg("Save access"), saveAccess, "primary")),
-        ),
+        apiAccess.el,
       ),
-    ),
-    updates,
-    offsite,
-    h(
-      "section.stack.tight",
-      {},
-      h("h2", {}, msg("Limits")),
-      h("p.mute", {}, msg("Changed with environment variables on the server.")),
       h(
-        "div.card",
+        "div.card-foot",
         {},
-        h(
-          "dl.facts",
-          {},
-          [
-            [msg("Most projects"), `${settings.max_projects} (BASEHIVE_MAX_PROJECTS)`],
-            [
-              msg("Sleeps after"),
-              msg("{0} {0|minute|minutes} without requests; wakes up on the next one", settings.idle_minutes),
-            ],
-            [msg("Trash"), msg("{0} {0|day|days}", settings.trash_days)],
-            [msg("Rows per request"), formatNumber(settings.max_rows)],
-            [msg("Largest file"), msg("{0} MB", settings.max_upload_mb)],
-            [msg("Nightly backup"), msg("last {0} nights per project", settings.backup_keep)],
-          ].map(([x, y]) => [h("dt", {}, x), h("dd", {}, y)]),
-        ),
+        h("span.mute", {}, msg("The database port is never opened to the internet, whatever you choose here.")),
+        h("span.push", {}, button(msg("Save access"), saveAccess, "primary")),
       ),
     ),
   ];
 }
+
+const updates = async (c) => [
+  pageHeader(msg("Updates"), msg("New versions of BaseHive, when they are installed and by whom.")),
+  await updatesSection(c),
+];
+
+const offsite = async (c) => [
+  pageHeader(
+    msg("Off-site backups"),
+    msg("Copies every backup to a storage bucket elsewhere, so that it survives the loss of this server."),
+  ),
+  c.me.admin ? await offsiteSection(c) : emptyState("lock", msg("Only administrators can set this up"), ""),
+];
+
+async function limits() {
+  const settings = await api("/settings");
+  return [
+    pageHeader(msg("Limits"), msg("Changed with environment variables on the server.")),
+    h(
+      "div.card",
+      {},
+      h(
+        "dl.facts",
+        {},
+        [
+          [msg("Most projects"), `${settings.max_projects} (BASEHIVE_MAX_PROJECTS)`],
+          [
+            msg("Sleeps after"),
+            msg("{0} {0|minute|minutes} without requests; wakes up on the next one", settings.idle_minutes),
+          ],
+          [msg("Trash"), msg("{0} {0|day|days}", settings.trash_days)],
+          [msg("Rows per request"), formatNumber(settings.max_rows)],
+          [msg("Largest file"), msg("{0} MB", settings.max_upload_mb)],
+          [msg("Nightly backup"), msg("last {0} nights per project", settings.backup_keep)],
+        ].map(([x, y]) => [h("dt", {}, x), h("dd", {}, y)]),
+      ),
+    ),
+  ];
+}
+
 export async function auditLog() {
   return [
     pageHeader(

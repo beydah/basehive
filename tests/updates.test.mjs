@@ -162,6 +162,53 @@ test("what the night will install", async () => {
   await admin("/settings/night", { method: "PUT", body: first });
 });
 
+test("a key is tried out before it is saved", async () => {
+  const good = answer,
+    settings = async () => (await admin("/updates")).settings,
+    fails = async (status, body, expected, more = {}) => {
+      answer = () => [status, body];
+      await assert.rejects(save({ ...coolify, token: `wrong-${suffix}`, ...more }), (e) => {
+        assert.equal(e.body?.code, "installer_refused");
+        assert.match(e.body.message, expected);
+        assert.ok(!e.body.message.includes(suffix), "the key is not repeated");
+        return true;
+      });
+    };
+  await save({ installer: "" });
+  assert.equal((await admin("/updates")).chosen, true, "by hand is a choice too");
+  // what Coolify answers to a call without a service: the key is good, and nothing is installed
+  answer = () => [400, { message: "You must provide uuid or tag." }];
+  seen = [];
+  await save({ ...coolify, token: ` Bearer ${token} ` }); // pasted with what stands in front of it
+  assert.equal(seen[0].method + seen[0].url, "POST/coolify/api/v1/deploy");
+  assert.equal(seen[0].headers.authorization, `Bearer ${token}`);
+  const before = await settings();
+
+  await fails(401, { message: "Unauthenticated." }, /does not know this key/);
+  await fails(403, { message: "Missing required permissions: deploy" }, /may not install updates/);
+  await fails(403, { message: "API is disabled." }, /API of Coolify is off/);
+  await fails(403, { message: "You are not allowed to access the API." }, /Allowed IPs/);
+  await fails(404, { message: "Not found." }, /not the address of Coolify/);
+  await fails(400, { message: "Bad request" }, /not the address of Coolify/);
+  await fails(302, {}, /another address/);
+  await fails(500, { message: "broken" }, /500: broken/);
+  await fails(401, {}, /cannot be reached/, { url: `http://${HOST}:1` });
+  const dokploy = { installer: "dokploy", url: inner, target: "compose-1" };
+  await fails(404, { message: "Compose not found" }, /does not find this service/, dokploy);
+  assert.equal(seen.at(-1).url, "/api/compose.one?composeId=compose-1");
+  assert.deepEqual(await settings(), before, "a wrong key changes nothing");
+
+  seen = [];
+  await save({ ...coolify, auto: "fixes" }); // nothing about the key changed
+  assert.equal(seen.length, 0);
+  await save(coolify);
+  assert.equal(seen.length, 0);
+  answer = () => [401, {}];
+  await assert.rejects(save({ ...coolify, check: true }), refused("installer_refused")); // asked for: the stored key too
+  assert.equal(seen.at(-1).headers.authorization, `Bearer ${token}`);
+  answer = good;
+});
+
 test("an update makes a backup first and then calls the installer", async () => {
   await save({ ...coolify, token });
   publish(release("1.2.4"));
@@ -175,7 +222,7 @@ test("an update makes a backup first and then calls the installer", async () => 
   await assert.rejects(post("/updates/install", { version: "1.2.4" }), refused("update_running"));
   await ended();
   const { history } = await admin("/updates");
-  assert.match(history[0].error, /refused the key.*Unauthenticated/);
+  assert.match(history[0].error, /Coolify does not know this key/);
   assert.equal(history[0].from_version + history[0].to_version, "1.2.31.2.4");
   const call = seen.find((x) => x.url.startsWith("/coolify"));
   assert.equal(call.method + call.url, "POST/coolify/api/v1/deploy?uuid=abc123service");
@@ -193,7 +240,7 @@ test("an update makes a backup first and then calls the installer", async () => 
 test("the other installers", async () => {
   publish(release("1.2.3"));
   await check();
-  answer = () => [500, { error: { message: "no luck" } }];
+  answer = (req) => (req.method === "GET" ? [200, {}] : [500, { error: { message: "no luck" } }]);
   const call = async (settings) => {
     await save({ token, ...settings });
     seen = [];

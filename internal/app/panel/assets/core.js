@@ -217,6 +217,38 @@ export const iconButton = (glyph, name, run, cls = "", extra = {}) => {
 };
 export const linkButton = (name, href, cls = "", extra = {}) =>
   h("a.btn", { href, class: cls, ...extra }, Array.isArray(name) ? [icon(name[0], 15), h("span", {}, name[1])] : name);
+/** Page of the documentation, such as "updates" or "sign-in#limits". */
+export const docsPage = (page) => {
+  const [name, part] = page.split("#");
+  return `https://beydah.github.io/basehive/docs/${name}.html${part ? "#" + part : ""}`;
+};
+/** Numbered steps; each is a text or a list of parts. */
+export const stepList = (steps) =>
+  h(
+    "ol.steps",
+    {},
+    steps.map((x, i) => h("li", {}, h("span.mono.mute", { "aria-hidden": "true" }, i + 1), h("span", {}, x))),
+  );
+/** What has to be done at another service: the steps, and a button to the page where they begin. Folded once it is done. */
+export const guide = (title, steps, page, open, folded) => {
+  const parts = [
+    stepList(steps),
+    page && linkButton(["globe", open], page, "small", { target: "_blank", rel: "noreferrer" }),
+  ];
+  return folded
+    ? h("details.guide", {}, h("summary", {}, title), h("div", {}, parts))
+    : h("div.guide", {}, h("h3", {}, title), parts);
+};
+/** Address of a panel from whatever was pasted: people copy it from the browser, with the path of a page. */
+export const originOf = (text) => {
+  const t = text.trim();
+  if (!t) return "";
+  try {
+    return new URL(/^https?:\/\//i.test(t) ? t : "https://" + t).origin;
+  } catch {
+    return t;
+  }
+};
 export async function copyText(m, what = msg("Copied")) {
   try {
     await navigator.clipboard.writeText(m);

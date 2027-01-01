@@ -68,7 +68,7 @@ Copies in an S3 bucket are set up in the panel: [backups.md](backups.md#copies-o
 
 ### Who can connect
 
-The **Server** page has two access settings: one for the panel, the management API and MCP, and one for the API that apps use. A project can replace the second one with its own setting.
+**Server > Address and access** has two settings: one for the panel, the management API and MCP, and one for the API that apps use. A project can replace the second one with its own setting.
 
 | Setting | Who gets in |
 | --- | --- |

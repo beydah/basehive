@@ -27,6 +27,7 @@ import {
   svg,
   logoUrl,
   calm,
+  docsPage,
 } from "./core.js";
 
 const root = $("#root");
@@ -102,6 +103,18 @@ export const SUBNAV = {
     ],
     [msg("Docs"), ["tables", msg("Table API")], ["types", msg("TypeScript types")], ["guide", msg("Guide")]],
   ],
+  // the one section that belongs to no project
+  server: [
+    msg("Server"),
+    [
+      "",
+      ["status", msg("Status")],
+      ["access", msg("Address and access")],
+      ["updates", msg("Updates")],
+      ["offsite", msg("Off-site backups")],
+      ["limits", msg("Limits")],
+    ],
+  ],
   settings: [
     msg("Project settings"),
     [
@@ -142,7 +155,10 @@ const SEARCH_WORDS = {
   "settings/limits": "cors origin",
   "settings/access": msg("ip allow list"),
   "advisor/queries": msg("performance index"),
-  server: msg("off-site bucket s3 access version update domain address time zone"),
+  "server/status": msg("memory disk uptime setup"),
+  "server/access": msg("domain https allowed ip panel"),
+  "server/updates": msg("new version upgrade night time zone coolify"),
+  "server/offsite": msg("bucket s3 cloud storage copies"),
   team: msg("members invite role"),
 };
 
@@ -459,6 +475,11 @@ function renderTop(p) {
                 }),
             },
             {
+              label: msg("Documentation"),
+              icon: "book",
+              run: () => window.open(docsPage("index"), "_blank", "noreferrer"),
+            },
+            {
               label: msg("Keyboard shortcuts"),
               icon: "keyboard",
               shortHint: "?",
@@ -587,7 +608,8 @@ function renderRail(p, section) {
   );
 }
 function renderNav(p, section, sub) {
-  const a = p && SUBNAV[section];
+  const a = (p || !current.ref) && SUBNAV[section],
+    base = p ? `#/p/${p.ref}/${section}` : `#/${section}`;
   if (!a) {
     side.remove();
     return;
@@ -595,7 +617,7 @@ function renderNav(p, section, sub) {
   if (!side.isConnected) body.prepend(side);
   markCurrent(
     side,
-    `${p.ref} ${section}`,
+    `${p?.ref} ${section} ${state.me.update}`,
     () =>
       side.replaceChildren(
         h("i.nav-mark"),
@@ -604,8 +626,18 @@ function renderNav(p, section, sub) {
           const links = l.filter((x) => allowed(x[2], p));
           return links.length
             ? [
-                h("div.group", {}, g),
-                ...links.map((x) => h("a", { href: `#/p/${p.ref}/${section}/${x[0]}`, "data-name": x[0] }, x[1])),
+                g && h("div.group", {}, g),
+                ...links.map((x) =>
+                  h(
+                    "a",
+                    { href: `${base}/${x[0]}`, "data-name": x[0] },
+                    x[1],
+                    section === "server" &&
+                      x[0] === "updates" &&
+                      state.me.update &&
+                      h("i.news", { title: msg("Version {0} is available", state.me.update) }),
+                  ),
+                ),
               ]
             : [];
         }),
@@ -637,7 +669,7 @@ export function commandPalette() {
       if (Array.isArray(x) && allowed(x[4], p))
         add(msg("Pages"), x[1], x[2], goTo(`#/p/${p.ref}/${x[0]}`), "", SEARCH_WORDS[x[0]]);
     for (const [b, a] of Object.entries(SUBNAV))
-      for (const [, ...s] of a.slice(1))
+      for (const [, ...s] of b === "server" ? [] : a.slice(1))
         for (const x of s)
           if (allowed(x[2], p))
             add(
@@ -655,6 +687,9 @@ export function commandPalette() {
     if (x.status !== "trashed" && x.ref !== p?.ref)
       add(msg("Projects"), x.name, x.parent ? "branch" : "box", goTo(`#/p/${x.ref}`), x.ref);
   for (const x of GLOBAL) if (allowed(x[4])) add(msg("Server"), x[1], x[2], goTo(`#/${x[0]}`), "", SEARCH_WORDS[x[0]]);
+  if (allowed("server"))
+    for (const x of SUBNAV.server[1].slice(1))
+      add(msg("Server"), x[1], "server", goTo(`#/server/${x[0]}`), "", SEARCH_WORDS[`server/${x[0]}`]);
   if (p && allowed("schema", p)) {
     add(msg("Actions"), msg("New table"), "plus", goTo(`#/p/${p.ref}/tables?new`), "", msg("create add"));
     add(msg("Actions"), msg("Import a file"), "upload", goTo(`#/p/${p.ref}/tables?import`), "", "csv excel xlsx");
@@ -878,21 +913,22 @@ export async function render() {
   const p = current.ref && findProject(current.ref),
     l = (current.ref ? PROJECT : GLOBAL).filter(Array.isArray),
     m = l.find((x) => x[0] === current.section) ?? l[0];
-  if (p && SUBNAV[m[0]] && !current.path[0]) current.path[0] = SUBNAV[m[0]][1][1][0];
+  const menu = (p || !current.ref) && SUBNAV[m[0]];
+  if (menu && !current.path[0]) current.path[0] = menu[1][1][0];
   mobileMenu(false);
   renderTop(p);
   renderRail(current.ref ? p : null, m[0]);
   const sub =
-    p &&
-    SUBNAV[m[0]]
-      ?.slice(1)
+    menu &&
+    menu
+      .slice(1)
       .flatMap((g) => g.slice(1))
       .find((x) => x[0] === current.path[0]);
   renderNav(p, m[0], current.path[0]);
   document.title = [sub?.[1] ?? m[1], p?.name, "BaseHive"].filter(Boolean).join(" · ");
   for (const f of cleanup.splice(0)) f();
   guard.ask = null;
-  const key = [current.ref, m[0], SUBNAV[m[0]] ? current.path[0] : ""].join("/");
+  const key = [current.ref, m[0], menu ? current.path[0] : ""].join("/");
   // only a new page moves in; refreshing the same page does not
   content.classList.toggle("enter", lastKey !== key);
   if (lastKey !== key) {

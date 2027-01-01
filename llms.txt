@@ -8,6 +8,8 @@
 
 ## Docs
 
+As web pages with a search: https://beydah.github.io/basehive/docs/
+
 - [Guide for agents and the management API](internal/app/guide.md): every endpoint, permissions, rules. Read this to build an app on BaseHive
 - [First app](docs/quickstart.md): table, policy, user, client code
 - [API](docs/api.md): addresses, keys, roles, built-in functions, OpenAPI, limits

@@ -24,6 +24,8 @@ import {
   formatWhen,
   later,
   switchButton,
+  guide,
+  docsPage,
 } from "./core.js";
 import { cardError, secretInput } from "./signin.js";
 
@@ -62,6 +64,36 @@ const ABOUT = {
   ollama: [null, msg("Runs next to BaseHive. Texts stay on your server.")],
   custom: [msg("Other address"), msg("Any service with the same interface as OpenAI.")],
 };
+// Where the key of a provider is made: [name, page, name of the page, steps]
+const KEYS = {
+  gemini: [
+    "Google AI Studio",
+    "https://aistudio.google.com/apikey",
+    msg("Open API keys in Google AI Studio"),
+    [
+      msg("Sign in with a Google account and press “Create API key”."),
+      msg("Copy the key and paste it here. The free tier is enough for a start."),
+    ],
+  ],
+  openai: [
+    "OpenAI",
+    "https://platform.openai.com/api-keys",
+    msg("Open API keys at OpenAI"),
+    [
+      msg("Create a key and copy it at once. It is shown only this one time."),
+      msg("The account needs credit for the API; a subscription to ChatGPT does not count."),
+    ],
+  ],
+  ollama: [
+    "Ollama",
+    docsPage("documents#with-a-model-on-your-own-server"),
+    msg("How to start Ollama next to BaseHive"),
+    [
+      msg("Ollama needs its own container next to BaseHive and no key. The guide has the lines to copy."),
+      msg("Then press “Test and save”. The first answer takes a few seconds, because the model is loaded."),
+    ],
+  ],
+};
 const hostOf = (url) => {
   try {
     return new URL(url).host;
@@ -80,10 +112,14 @@ function provider(c, saved) {
     key = secretInput({ class: "mono", disabled: !canEdit }),
     privacy = h("div.notice", { role: "status" }),
     keyHint = h("p"),
+    keyGuide = h("div.stack"),
     keyRow = settingRow(msg("API key"), null, key),
+    guideRow = settingRow(msg("Where it comes from"), msg("What you need at the provider, step by step."), keyGuide),
     rows = h(
       "div",
       {},
+      guideRow,
+      keyRow,
       settingRow(msg("Address"), msg("Where the service answers; usually ends with /v1."), url),
       settingRow(msg("Model"), msg("The name of an embedding model."), model),
       settingRow(
@@ -91,7 +127,6 @@ function provider(c, saved) {
         msg("Numbers per vector. Must match your columns: vector(768) needs 768."),
         dimensions,
       ),
-      keyRow,
       settingRow(msg("Most tokens per day"), msg("After that new texts wait until the next day."), daily),
     );
   keyRow.firstChild.append(keyHint);
@@ -143,6 +178,13 @@ function provider(c, saved) {
     url.value = x.url ?? "";
     model.value = x.model ?? "";
     dimensions.value = x.dimensions ?? 768;
+    const [name, page, open, steps] = KEYS[id] ?? [];
+    guideRow.hidden = !steps || (id === saved.provider && saved.has_key); // nobody needs it again
+    keyGuide.replaceChildren(
+      ...(steps
+        ? [guide(id === "ollama" ? msg("Start Ollama") : msg("Create the key at {0}", name), steps, page, open)]
+        : []),
+    );
     explain();
   };
   const cards = h(

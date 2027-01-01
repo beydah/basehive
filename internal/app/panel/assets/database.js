@@ -1794,7 +1794,7 @@ async function backups(c) {
         {},
         icon("cloud"),
         msg("Backups live on this server only. If the server is lost, they are lost too."),
-        server && h("a.push", { href: "#/server" }, msg("Send copies to cloud storage")),
+        server && h("a.push", { href: "#/server/offsite" }, msg("Send copies to cloud storage")),
       ),
     list.length
       ? table(

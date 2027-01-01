@@ -83,6 +83,82 @@ func (u *updateSettings) check() error {
 // The address was entered by an administrator of this server and may be in the private network, where Coolify often lives.
 var installerClient = &http.Client{Timeout: 60 * time.Second, CheckRedirect: noRedirect}
 
+var installerNames = map[string]string{"coolify": "Coolify", "dokploy": "Dokploy", "hostinger": "Hostinger"}
+
+// installerRefused turns an answer into what to do about it. Empty: nothing better to say than what the installer said.
+func installerRefused(kind string, status int, said string) string {
+	name, low := installerNames[kind], strings.ToLower(said)
+	switch {
+	case name == "":
+		return ""
+	case status == 401:
+		return name + " does not know this key. Copy it again, or create a new one: it is shown only once"
+	case kind == "coolify" && status == 403 && strings.Contains(low, "disabled"):
+		return "The API of Coolify is off. Turn it on there under Settings > Advanced > API access"
+	case kind == "coolify" && status == 403 && strings.Contains(low, "not allowed"):
+		return "Coolify does not accept calls from this server. Add its address there under Settings > Advanced > Allowed IPs"
+	case status == 403:
+		return "This key may not install updates. Create one with the permission to deploy"
+	}
+	return ""
+}
+
+// tryInstaller asks whether address and key are right, without installing anything; except with Coolify, whose keys for
+// updates may not read anything, also whether the service is there.
+func tryInstaller(ctx context.Context, u *updateSettings) error {
+	method, address, header, key := "GET", "", "Authorization", "Bearer "+u.token
+	switch u.Kind {
+	case "coolify": // without the id of a service there is nothing to deploy: a good key gets 400
+		method, address = "POST", u.URL+"/api/v1/deploy"
+	case "dokploy":
+		address, header, key = u.URL+"/api/compose.one?composeId="+url.QueryEscape(u.Target), "x-api-key", u.token
+	case "hostinger":
+		vm, project, _ := strings.Cut(u.Target, "/")
+		address = hostingerURL() + "/api/vps/v1/virtual-machines/" + vm + "/docker/" + url.PathEscape(project)
+	default:
+		return nil
+	}
+	bad := func(m string) error { return &httpError{400, "installer_refused", m} }
+	ctx, stop := context.WithTimeout(ctx, 20*time.Second)
+	defer stop()
+	req, err := http.NewRequestWithContext(ctx, method, address, nil)
+	if err != nil {
+		return bad("The address is not valid")
+	}
+	req.Header.Set("User-Agent", "basehive")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set(header, key)
+	name := installerNames[u.Kind]
+	res, err := installerClient.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return bad(name + " cannot be reached at this address: " + tail(err.Error(), 200))
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	said := platformMessage(b)
+	if m := installerRefused(u.Kind, res.StatusCode, said); m != "" {
+		return bad(m)
+	}
+	switch s := res.StatusCode; {
+	case s >= 200 && s < 300, s == 400 && u.Kind == "coolify":
+		if b = bytes.TrimSpace(b); len(b) == 0 || b[0] != '{' || s == 400 && !strings.Contains(strings.ToLower(said), "uuid") { // something else on this address
+			return bad("This is not the address of " + name)
+		}
+		return nil
+	case s >= 300 && s < 400:
+		return bad(name + " sends calls on to another address. Enter the one you see in the browser, with https://")
+	case s == 404 && u.Kind == "coolify":
+		return bad("This is not the address of " + name)
+	case s == 404 || s == 400 || s == 422:
+		return bad(name + " does not find this service. Check its id")
+	}
+	return bad(fmt.Sprintf("%s answered %d: %s", name, res.StatusCode, said))
+}
+
 func (h *Hub) callInstaller(ctx context.Context, u *updateSettings, to string) error {
 	header, body, address := "Authorization", "", ""
 	key := "Bearer " + u.token
@@ -132,6 +208,9 @@ func (h *Hub) callInstaller(ctx context.Context, u *updateSettings, to string) e
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	said := platformMessage(b)
+	if m := installerRefused(u.Kind, res.StatusCode, said); m != "" {
+		return errors.New(m)
+	}
 	switch {
 	case res.StatusCode == 401 || res.StatusCode == 403:
 		return fmt.Errorf("The installer refused the key (%d): %s", res.StatusCode, said)

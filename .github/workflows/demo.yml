@@ -3,7 +3,7 @@ name: Demo
 on:
   push:
     branches: [main]
-    paths: [demo/**, internal/app/panel/**, .github/workflows/demo.yml]
+    paths: [demo/**, docs/**, internal/app/panel/**, internal/app/guide.md, CHANGELOG.md, SECURITY.md, .github/workflows/demo.yml]
   workflow_dispatch:
 
 permissions:

@@ -13,12 +13,14 @@ Open the project, then **API & connect > Connected apps > Connect an app**. You 
 3. Choose what the app is made with. This fills in the names of the variables; you can change them.
 4. Connect.
 
-| Platform | Token |
+| Platform | Where the token is made |
 | --- | --- |
-| Vercel | [Account settings > Tokens](https://vercel.com/account/settings/tokens), for the team that owns the app |
-| Netlify | [User settings > Personal access tokens](https://app.netlify.com/user/applications#personal-access-tokens) |
-| Coolify | **Keys & Tokens > API tokens**, with `read`, `write` and `deploy` |
-| Dokploy | **Settings > Profile > API keys** |
+| Vercel | [Account settings > Tokens](https://vercel.com/account/tokens); as **Scope** choose the team that owns the app |
+| Netlify | [User settings > Personal access tokens](https://app.netlify.com/user/applications#personal-access-tokens) > **New access token** |
+| Coolify | **Keys & Tokens > API Tokens > New Token**, with `read`, `write` and `deploy`; the API has to be on under **Settings > Advanced** |
+| Dokploy | your name at the bottom of the menu > **Profile > API keys** |
+
+Tokens are shown only once. When one runs out, the app keeps running, but BaseHive can send no new values.
 
 The address must start with `https` and be reachable over the internet. If Coolify or Dokploy only answers over `http` or in a private network, the administrator of the server can allow that with [`BASEHIVE_ALLOW_PRIVATE_HOSTS`](configuration.md#access).
 

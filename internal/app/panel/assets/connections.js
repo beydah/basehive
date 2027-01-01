@@ -19,28 +19,57 @@ import {
   table,
   badge,
   formatWhen,
+  guide,
+  originOf,
 } from "./core.js";
 import { secretInput } from "./signin.js";
 
-// [name, where the token is made, page for it, hosted by people themselves]
+// name; own: hosted by people themselves; page, open: where the token is made; steps to it
 const PLATFORMS = {
-  vercel: [
-    "Vercel",
-    msg("Create a token for the team that owns the app."),
-    "https://vercel.com/account/settings/tokens",
-  ],
-  netlify: [
-    "Netlify",
-    msg("Create a personal access token."),
-    "https://app.netlify.com/user/applications#personal-access-tokens",
-  ],
-  coolify: [
-    "Coolify",
-    msg("Create a token under Keys & Tokens > API tokens with the permissions read, write and deploy."),
-    "",
-    true,
-  ],
-  dokploy: ["Dokploy", msg("Create a key under Settings > Profile > API keys."), "", true],
+  vercel: {
+    name: "Vercel",
+    page: () => "https://vercel.com/account/tokens",
+    open: msg("Open tokens in Vercel"),
+    steps: [
+      msg("Give the token a name, and as “Scope” choose the team that owns the app."),
+      msg("Choose how long it is valid. After that BaseHive can no longer send new values."),
+      msg("Press “Create” and copy the token at once. It is shown only this one time."),
+    ],
+  },
+  netlify: {
+    name: "Netlify",
+    page: () => "https://app.netlify.com/user/applications#personal-access-tokens",
+    open: msg("Open tokens in Netlify"),
+    steps: [
+      msg("Press “New access token” and give it a name."),
+      msg("Choose how long it is valid. After that BaseHive can no longer send new values."),
+      msg("Press “Generate token” and copy it at once. It is shown only this one time."),
+    ],
+  },
+  coolify: {
+    name: "Coolify",
+    own: true,
+    page: (o) => o + "/security/api-tokens",
+    open: msg("Open API tokens in Coolify"),
+    steps: [
+      msg("Under Keys & Tokens > API Tokens press “New Token”."),
+      msg("Description: any name. Expires in: “Never”, or BaseHive can send no new values after that day."),
+      msg("Permissions: choose “read”, “write” and “deploy”."),
+      msg("Press “Create Token” and copy the key at once. Coolify shows it only this one time."),
+      msg("The API has to be on, and if “Allowed IPs” is filled in, contain this server: Settings > Advanced."),
+    ],
+  },
+  dokploy: {
+    name: "Dokploy",
+    own: true,
+    page: (o) => o + "/dashboard/settings/profile",
+    open: msg("Open your profile in Dokploy"),
+    steps: [
+      msg("Click your name at the bottom of the menu, then “Profile”, and create a key under “API keys”."),
+      msg("It needs full access, or the right to read, change and deploy the app."),
+      msg("Copy the key at once. It is shown only this one time."),
+    ],
+  },
 };
 // What build tools hand on to the browser starts with a fixed word
 const FRAMEWORKS = {
@@ -59,24 +88,34 @@ const names = (s) =>
 
 /** First the account, then the app and its variables. */
 async function connectDialog(c) {
-  const where = h("p.mute"),
-    address = textInput({ class: "mono", placeholder: "https://coolify.example.com" }),
-    addressField = field(msg("Address"), address, msg("Where you open its panel, without a path.")),
-    token = secretInput({ autofocus: true }),
+  const where = h("div"),
+    address = textInput({
+      class: "mono",
+      placeholder: "https://coolify.example.com",
+      onchange: () => {
+        address.value = originOf(address.value);
+        pick();
+      },
+    }),
+    addressField = field(msg("Address"), address, " "),
+    token = secretInput(),
     platform = segmented(
-      Object.entries(PLATFORMS).map(([v, x]) => [v, x[0]]),
+      Object.entries(PLATFORMS).map(([v, x]) => [v, x.name]),
       "vercel",
       () => pick(),
       { "aria-label": msg("Platform") },
     ),
     pick = () => {
-      const [, hint, page, own] = PLATFORMS[platform.val];
-      addressField.hidden = !own;
+      const x = PLATFORMS[platform.val],
+        page = x.page(x.own ? originOf(address.value) : "");
+      addressField.hidden = !x.own;
       address.placeholder = `https://${platform.val}.example.com`;
+      addressField.querySelector(".hint").textContent = msg(
+        "Copy it from the browser while you have {0} open.",
+        x.name,
+      );
       where.replaceChildren(
-        hint,
-        " ",
-        page ? h("a", { href: page, target: "_blank", rel: "noreferrer" }, msg("Open the page")) : "",
+        guide(msg("Create the token in {0}", x.name), x.steps, /^https?:/.test(page) && page, x.open),
       );
     };
   pick();
@@ -88,12 +127,8 @@ async function connectDialog(c) {
       [
         field(msg("Where does the app run?"), platform),
         addressField,
-        h(
-          "div.stack.tight",
-          {},
-          field(msg("Access token"), token, msg("Stored encrypted, to send new values later.")),
-          where,
-        ),
+        where,
+        field(msg("Access token"), token, msg("Stored encrypted, to send new values later.")),
       ],
       {
         cls: "warn",
@@ -145,7 +180,7 @@ async function connectDialog(c) {
     });
   if (
     await dialog(
-      msg("Connect an app on {0}", PLATFORMS[platform.val][0]),
+      msg("Connect an app on {0}", PLATFORMS[platform.val].name),
       [
         h("div.two-col", {}, field(msg("App"), app), field(msg("Made with"), framework)),
         field(msg("Variable for the address"), url),
@@ -260,7 +295,7 @@ export async function connected(c) {
             return h(
               "tr",
               {},
-              h("td.single", {}, x.name, h("span.hint", {}, PLATFORMS[x.provider][0])),
+              h("td.single", {}, x.name, h("span.hint", {}, PLATFORMS[x.provider].name)),
               h(
                 "td.telling",
                 {},

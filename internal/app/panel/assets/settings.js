@@ -364,7 +364,7 @@ async function access(c) {
         },
         "primary",
       ),
-      linkButton(msg("Server setting"), "#/server"),
+      linkButton(msg("Server setting"), "#/server/access"),
     ),
   ];
 }

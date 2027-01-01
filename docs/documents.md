@@ -14,7 +14,8 @@ The search looks for the words of the question **and** for its meaning. "How do 
 
 | Provider | Where the texts go | You need |
 | --- | --- | --- |
-| Google Gemini, OpenAI | to that company | an API key |
+| Google Gemini | to Google | an API key from [Google AI Studio](https://aistudio.google.com/apikey); the free tier is enough for a start |
+| OpenAI | to OpenAI | an [API key](https://platform.openai.com/api-keys) and credit for the API; a subscription to ChatGPT does not count |
 | Ollama | nowhere, it runs on your server | about 1 GB of memory more, see [below](#with-a-model-on-your-own-server) |
 | Custom | wherever you point it | any service with `POST /embeddings` in the format of OpenAI |
 

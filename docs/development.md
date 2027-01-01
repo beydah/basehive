@@ -14,7 +14,7 @@
 | `internal/app/guide.md` | guide for agents, served at `/admin/v1/guide` |
 | `db` | the Postgres 17 image: roles, extensions, project template |
 | `tests` | tests against a running server, with the unmodified `@supabase/supabase-js`; also runs the examples in `docs` |
-| `demo` | the panel with recorded data, for the public demo |
+| `demo` | the website: the panel with recorded data, and this documentation as pages |
 | `deploy` | files for Coolify and Dokploy |
 
 ## Run it locally
@@ -125,8 +125,8 @@ gofmt -l cmd internal
 go vet ./...
 go test ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-npx prettier@3.10.3 --check "internal/app/panel/index.html" "internal/app/panel/assets/*.{js,css}" "tests/*.{js,mjs}" "demo/*.{js,mjs}" "deploy/**/*.mjs"
-npx eslint@10.17.0 -c tests/eslint.config.mjs internal/app/panel/assets tests demo/*.js demo/*.mjs
+npx prettier@3.10.3 --check "internal/app/panel/index.html" "internal/app/panel/assets/*.{js,css}" "tests/*.{js,mjs}" "demo/*.{js,mjs}" "demo/docs/*" "deploy/**/*.mjs"
+npx eslint@10.17.0 -c tests/eslint.config.mjs internal/app/panel/assets tests demo/*.js demo/*.mjs demo/docs/*.js
 ```
 
 Without Go on your computer:
@@ -196,4 +196,4 @@ A new text in the panel goes through `msg("...")`, written out where it is used,
 
 The release workflow runs all checks, publishes the images for x86 and ARM, and creates the GitHub release with the text from the changelog. Afterwards try `docker pull ghcr.io/beydah/basehive` and `docker pull ghcr.io/beydah/basehive-db` without being signed in.
 
-A fork needs a few settings on GitHub once: **Pages** with the source "GitHub Actions" for the demo, **private vulnerability reporting** for the link in `SECURITY.md`, and after the first release both packages set to public, because new packages start private and the installer could not download them.
+A fork needs a few settings on GitHub once: **Pages** with the source "GitHub Actions" for the website, **private vulnerability reporting** for the link in `SECURITY.md`, and after the first release both packages set to public, because new packages start private and the installer could not download them.

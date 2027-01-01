@@ -44,6 +44,17 @@ BaseHive can send every finished backup to a bucket that speaks the S3 protocol:
 }
 ```
 
+The page shows these steps too, with a button that opens the right place at the provider:
+
+| Provider | Bucket | Key | Address |
+| --- | --- | --- | --- |
+| AWS S3 | [S3](https://console.aws.amazon.com/s3/) > **Create bucket** | **IAM > Users**: a user with the policy above, then **Security credentials > Create access key** | `https://s3.<region>.amazonaws.com` |
+| Cloudflare R2 | **R2 > Create bucket** | **API Tokens > Manage > Create Account API token**, **Object Read & Write**, only for this bucket | on the page that shows the keys; the region is `auto` |
+| Backblaze B2 | [Buckets](https://secure.backblaze.com/b2_buckets.htm) > **Create a Bucket**, private | **Application Keys > Add a New Application Key**, for this bucket, **Read and Write**. `keyID` is the access key, `applicationKey` the secret key | "Endpoint" of the bucket, such as `https://s3.eu-central-003.backblazeb2.com` |
+| Hetzner | your project > **Object Storage** | the same project > **Security > S3 Credentials > Generate credentials** | `https://<location>.your-objectstorage.com` |
+
+Secret keys are shown only once, so copy them at once.
+
 When you save, a small test file is written, read, listed and deleted. If one of these fails, nothing is saved and you see the reason.
 
 - Copies are sent right after a backup. What failed is tried again every hour, for backups of the last 14 days. The state is shown on the same page.

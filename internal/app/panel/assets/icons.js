@@ -1,6 +1,6 @@
 // Icons drawn for BaseHive on a 24 by 24 grid; they carry the license of the project.
 // String: path; array: circle [x, y, r] or rect [x, y, w, h, rx].
-const I = {
+export const ICONS = {
   home: ["M4 11l8-7 8 7v6.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z", "M12 10.5l2.5 1.5v3L12 16.5 9.5 15v-3z"],
   table: [[4, 4, 16, 16, 2.5], "M4 9h16M9.5 9v11M9.5 14.5H20"],
   database: ["M5 6a7 3 0 0 1 14 0 7 3 0 0 1-14 0v12a7 3 0 0 0 14 0V6M5 12a7 3 0 0 0 14 0"],
@@ -128,7 +128,7 @@ export function icon(name, height = 16, cls = "") {
       "stroke-linejoin": "round",
       "aria-hidden": "true",
     },
-    (I[name] ?? I.info).map((p) =>
+    (ICONS[name] ?? ICONS.info).map((p) =>
       typeof p === "string"
         ? svg("path", { d: p })
         : p.length === 3

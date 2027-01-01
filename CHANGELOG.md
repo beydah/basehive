@@ -4,6 +4,26 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Setting up without searching: every field that wants a key says where the key comes from.
+
+### Added
+
+- **Steps for every key**, with a button that opens the right page: for updates (Coolify, Dokploy, Hostinger), connected apps, off-site backups (AWS, Cloudflare, Backblaze, Hetzner), AI providers and email servers.
+- **Check and save:** the key for updates is tried out before it is saved. If something is wrong, you read what to do: turn on the API, allow the address of the server, or give the key the permission to deploy. Nothing is installed by this.
+- **What is left to do** on **Server > Status**: two-step sign-in, who installs updates, off-site backups.
+- Email providers to choose from: Google, Resend, Brevo and Microsoft 365 fill in the server by themselves.
+- The documentation is [on the website](https://beydah.github.io/basehive/docs/), with a menu and a search.
+
+### Changed
+
+- The **Server** page has a menu: Status, Address and access, Updates, Off-site backups, Limits.
+- Addresses can be pasted as the browser shows them: BaseHive takes the address of the panel, and the id of a service, out of them.
+- For Coolify the id of the service is no longer asked for, because Coolify fills it in.
+
+### Fixed
+
+- Links in the notes of a new version were shown as text.
+
 ## [0.4.1] - 2027-01-01
 
 Limits that hold, and that you can set. Please install this version if your panel or your app can be reached from the internet.

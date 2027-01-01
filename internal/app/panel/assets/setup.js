@@ -33,7 +33,13 @@ export async function setupGate({ gate, submitForm, done }, needsAddress) {
     });
   const errorBox = () => h("div.notice.bad", { role: "alert", hidden: true }),
     submit = (text) => h("button.btn.primary", { type: "submit" }, text),
-    codeHint = [msg("It is in the log of the basehive container:"), " ", h("code", {}, "docker compose logs basehive")];
+    codeHint = [
+      msg("It is in the log of the container “basehive”. In Coolify, Dokploy or hPanel open the service, then “Logs”."),
+      " ",
+      msg("In a terminal:"),
+      " ",
+      h("code", {}, "docker compose logs basehive"),
+    ];
   document.title = msg("Set up BaseHive");
   if (needsAddress) addressStep();
   else accountStep();
@@ -199,7 +205,7 @@ export function addressRow({ address }) {
     )
       return;
     toast(msg("BaseHive starts again with the address {0}", next));
-    if (await ready(60, kind.val === "domain")) location.assign(next + "/#/server");
+    if (await ready(60, kind.val === "domain")) location.assign(next + "/#/server/access");
     else toast(msg("{0} does not answer yet. Check the domain and the ports 80 and 443.", next), true);
   };
   return settingRow(

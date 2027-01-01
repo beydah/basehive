@@ -28,7 +28,16 @@ Keep **Confirm new addresses** on if you use Google, GitHub or email links toget
 
 ## Email server
 
-Use the SMTP details of your email provider. Port 465 uses TLS from the start; every other port must offer STARTTLS. Servers in a private network are refused unless `BASEHIVE_ALLOW_PRIVATE_HOSTS=1` is [set](configuration.md#access).
+Choose your provider, and the panel fills in the server and shows what to do there:
+
+| Provider | Server and port | Username | Password |
+| --- | --- | --- | --- |
+| Gmail, Google Workspace | `smtp.gmail.com`, 587 | the email address | an [app password](https://myaccount.google.com/apppasswords); needs 2-Step Verification |
+| Resend | `smtp.resend.com`, 587 | `resend` | an [API key](https://resend.com/api-keys); the domain has to be verified |
+| Brevo | `smtp-relay.brevo.com`, 587 | the login on the [SMTP page](https://app.brevo.com/settings/keys/smtp) | an SMTP key from there, not an API key |
+| Microsoft 365 | `smtp.office365.com`, 587 | the address of the mailbox | its password; an administrator has to allow "Authenticated SMTP" for the mailbox |
+
+With another provider use the SMTP details from its help pages. Port 465 uses TLS from the start; every other port must offer STARTTLS. Servers in a private network are refused unless `BASEHIVE_ALLOW_PRIVATE_HOSTS=1` is [set](configuration.md#access).
 
 After saving, press **Send a test email**. If a later email fails, the reason is shown on the same page.
 

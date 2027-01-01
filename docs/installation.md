@@ -52,7 +52,7 @@ docker compose up -d
 
 Then open `http://<address of the server>:8000`:
 
-1. **Code and domain.** The code is in the log of the container `basehive` (`docker compose logs basehive`, or "Logs" in the panel of your provider). Only somebody who can read that log can set up the server. Enter a domain that already points to the server, and BaseHive fetches a certificate and moves you to HTTPS.
+1. **Code and domain.** The code is in the log of the container `basehive` (`docker compose logs basehive`; in Coolify, Dokploy or hPanel open the service, then **Logs**). Only somebody who can read that log can set up the server. Enter a domain that already points to the server, and BaseHive fetches a certificate and moves you to HTTPS.
 2. **Your account.** You become the administrator, with your email address and a password of your own.
 
 You can go on without a domain and add one later under **Server > Address and access**. Until then passwords travel unencrypted, so use that only for a first look.
@@ -114,7 +114,7 @@ Only one name is served. For several domains or wildcard certificates use your o
 
 1. Open the address and sign in with `BASEHIVE_ROOT_USER` and `BASEHIVE_ROOT_PASSWORD`, or with the account from the set-up page.
 2. Turn on two-step sign-in in the account menu.
-3. On the **Server** page, decide who may connect, and set up [off-site backups](backups.md#copies-outside-the-server).
+3. **Server > Status** lists what is left to do, such as who [installs updates](updates.md#who-installs-it), and [off-site backups](backups.md#copies-outside-the-server).
 4. Create a project. Its address is `https://<your domain>/p/<project>`.
 5. Create a key on the page **API & connect** of the project, and use both with `@supabase/supabase-js`.
 

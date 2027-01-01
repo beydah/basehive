@@ -1,8 +1,8 @@
 // Mistakes that a formatter does not see: unknown names, unused code, wrong comparisons. No plugins, nothing to install:
-//   npx eslint@10 -c tests/eslint.config.mjs internal/app/panel/assets tests demo/*.*js   (from the root of the repository)
+//   npx eslint@10 -c tests/eslint.config.mjs internal/app/panel/assets tests demo/*.*js demo/docs/*.js   (from the root of the repository)
 const names = (s) => Object.fromEntries(s.split(/\s+/).map((x) => [x, "readonly"]));
 const browser =
-  "CSSStyleSheet DOMParser DOMRect DecompressionStream Event IntersectionObserver MutationObserver Node ResizeObserver addEventListener document getComputedStyle history innerHeight innerWidth localStorage location matchMedia navigator removeEventListener requestAnimationFrame sessionStorage window";
+  "CSSStyleSheet DOMParser DOMRect DecompressionStream Event IntersectionObserver MutationObserver Node ResizeObserver addEventListener document getComputedStyle history innerHeight innerWidth localStorage location matchMedia navigator removeEventListener requestAnimationFrame scrollTo scrollY sessionStorage window";
 const both =
   "AbortController AbortSignal Blob Buffer File FormData Headers Response TextDecoder TextEncoder URL URLSearchParams WebSocket clearInterval clearTimeout console crypto fetch performance queueMicrotask setInterval setTimeout structuredClone";
 const rules = Object.fromEntries(
@@ -22,7 +22,7 @@ rules["no-use-before-define"] = ["error", { functions: false, classes: false, va
 export default [
   { rules, linterOptions: { reportUnusedDisableDirectives: "error" } },
   {
-    files: ["internal/**/*.js", "tests/**/*.js", "demo/*.js"],
+    files: ["internal/**/*.js", "tests/**/*.js", "demo/**/*.js"],
     languageOptions: { globals: names(`${both} ${browser}`) },
   },
   { files: ["tests/**/*.mjs", "demo/*.mjs"], languageOptions: { globals: names(`${both} process`) } },

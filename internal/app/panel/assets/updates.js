@@ -19,35 +19,77 @@ import {
   formatWhen,
   settingRow,
   codeBlock,
+  guide,
+  docsPage,
+  originOf,
 } from "./core.js";
 import { cardError, secretInput } from "./signin.js";
 import { markdown } from "./connect.js";
 
 const RELEASES = "https://github.com/beydah/basehive/releases",
-  HELP = "https://github.com/beydah/basehive/blob/main/docs/updates.md";
-// [name, what to do over there]
+  HELP = docsPage("updates");
+/** The notes link to files of the repository; the same pages are on the website. */
+const readable = (notes) =>
+  notes
+    .replace(/^#{1,2} /gm, "### ")
+    .replace(/\]\(docs\/([a-z-]+)\.md(#[\w-]+)?\)/g, (_, page, part = "") => `](${docsPage(page + part)})`);
+/** Link to a page of the panel that runs the containers, as long as its address is known. */
+const over = (origin, path, text) =>
+  /^https?:/.test(origin) ? h("a", { href: origin + path, target: "_blank", rel: "noreferrer" }, text) : text;
+// name; hint: what it is; page, open: where the key is made; steps to it; id: what the address of its page gives away
 const INSTALLERS = {
-  coolify: [
-    "Coolify",
-    msg(
-      "Create the key under Keys & Tokens > API tokens with the single permission “deploy”, and turn on the API there.",
-    ),
-  ],
-  dokploy: ["Dokploy", msg("Create the key under Settings > Profile > API keys.")],
-  hostinger: [
-    "Hostinger",
-    msg("For projects in the Docker manager of a VPS. Create the key in hPanel under Account > API."),
-  ],
-  helper: [
-    msg("This machine (Docker Compose)"),
-    msg(
+  coolify: {
+    name: "Coolify",
+    page: (o) => o + "/security/api-tokens",
+    open: msg("Open API tokens in Coolify"),
+    steps: (o) => [
+      msg("Under Keys & Tokens > API Tokens press “New Token”."),
+      msg("Description: any name. Expires in: “Never”. With a date, updates stop on that day."),
+      msg("Permissions: choose “deploy” and take “read” away. Nothing else is needed."),
+      msg("Press “Create Token” and copy the key at once. Coolify shows it only this one time."),
+      [
+        msg("If the API is off, turn it on:"),
+        " ",
+        over(o, "/settings/advanced", "Settings > Advanced > API access"),
+        ".",
+      ],
+    ],
+    id: /\/(?:service|application)\/([A-Za-z0-9_-]+)/,
+  },
+  dokploy: {
+    name: "Dokploy",
+    page: (o) => o + "/dashboard/settings/profile",
+    open: msg("Open your profile in Dokploy"),
+    steps: () => [
+      msg("Click your name at the bottom of the menu, then “Profile”, and create a key under “API keys”."),
+      msg("It may have full access or only read and deploy the service of BaseHive."),
+      msg("Copy the key at once. It is shown only this one time."),
+    ],
+    id: /\/compose\/([A-Za-z0-9_-]+)/,
+  },
+  hostinger: {
+    name: "Hostinger",
+    hint: msg("For projects in the Docker manager of a VPS."),
+    page: () => "https://hpanel.hostinger.com/profile/api",
+    open: msg("Open the API page in hPanel"),
+    steps: () => [
+      msg("Press “New token” and give it a name."),
+      msg("Choose how long it is valid. When it runs out, updates stop until you enter a new one."),
+      msg("Copy the key at once. It is shown only this one time."),
+    ],
+  },
+  helper: {
+    name: msg("This machine (Docker Compose)"),
+    hint: msg(
       "A small job on the machine looks every minute whether a new version is wanted. BaseHive itself gets no access to Docker.",
     ),
-  ],
-  webhook: [
-    msg("Another tool (address)"),
-    msg("The address is called with POST, for example the webhook of a stack in Portainer."),
-  ],
+  },
+  webhook: {
+    name: msg("Another tool (address)"),
+    hint: msg(
+      "The address is called with POST and has to pull the images and start the containers again. In Portainer Business: Stacks > your stack > Editor > Webhooks > “Create a stack webhook”.",
+    ),
+  },
 };
 const AUTO = [
   ["off", msg("Never")],
@@ -83,7 +125,7 @@ const notesDialog = (list, install) =>
           "section.stack.tight",
           {},
           h("h3.row", {}, r.version, h("span.mute", {}, formatDate(r.at))),
-          markdown(r.notes.replace(/^#{1,2} /gm, "### ") || "–"),
+          markdown(readable(r.notes) || "–"),
         ),
       ),
     ],
@@ -93,8 +135,7 @@ const notesDialog = (list, install) =>
 export async function updatesSection(c) {
   let u = await api("/updates"),
     timer;
-  const title = h("h2.row"),
-    { el: error, attempt } = cardError();
+  const { el: error, attempt } = cardError();
   const running = () => ["backup", "installing"].includes(u.history[0]?.status) && u.history[0];
 
   // ---- the version, and what is going on ----
@@ -214,7 +255,7 @@ export async function updatesSection(c) {
             "span",
             {},
             u.blocked.code === "update_no_installer"
-              ? msg("Choose below who installs it, or do it yourself:")
+              ? msg("Choose who installs it, or do it yourself:")
               : serverText(u.blocked.message),
             " ",
             h("a", { href: HELP, target: "_blank", rel: "noreferrer" }, msg("how to update")),
@@ -262,24 +303,47 @@ export async function updatesSection(c) {
 
   // ---- by whom ----
   const first = u.settings.installer || u.suggested?.installer || "",
-    address = textInput({ class: "mono", value: u.settings.url, placeholder: "https://coolify.example.com" }),
-    service = textInput({ class: "mono", value: u.settings.target || u.suggested?.target || "" }),
-    machine = textInput({ class: "mono", inputmode: "numeric" }),
+    address = textInput({
+      class: "mono",
+      value: u.settings.url,
+      placeholder: "https://coolify.example.com",
+      onchange: () => {
+        if (kind.val !== "webhook") address.value = originOf(address.value);
+        showGuide();
+      },
+    }),
+    /** An input that also takes the address of a page and keeps the id in it. */
+    idInput = (id, o) =>
+      textInput({
+        class: "mono",
+        onchange: (e) => (e.target.value = e.target.value.match(id())?.[1] ?? e.target.value.trim()),
+        ...o,
+      }),
+    service = idInput(() => INSTALLERS[kind.val].id, { value: u.settings.target || u.suggested?.target || "" }),
+    machine = idInput(() => /\/vps\/(\d+)/),
     project = textInput({ class: "mono", placeholder: "basehive" }),
     token = secretInput(),
     addressField = field(msg("Address"), address, " "),
-    serviceField = field(msg("Id of the service"), service, " "),
+    serviceField = field(
+      msg("Id of the service"),
+      service,
+      msg("Open the service of BaseHive over there and paste the address of that page. The id is taken from it."),
+    ),
+    knownService = h("p.hint", {}, msg("The id of the service is known already: {0}.", u.suggested?.target ?? "")),
     machineField = field(
       msg("Id of the virtual machine"),
       machine,
-      msg("The number in the address of its page in hPanel."),
+      msg("Open the VPS in hPanel and paste the address of that page. The number is taken from it."),
     ),
-    projectField = field(msg("Name of the project"), project),
+    projectField = field(msg("Name of the project"), project, msg("As the Docker manager of the VPS shows it.")),
     tokenField = field(
       msg("Key"),
       token,
       msg("Stored encrypted. Leave empty to keep the saved one; a new address needs it again."),
     ),
+    guideBox = h("div"),
+    saveHint = h("span.hint"),
+    saveLabel = h("span"),
     hint = h("p.mute"),
     seen = h("p.mute"),
     helper = h(
@@ -297,9 +361,17 @@ export async function updatesSection(c) {
       seen,
     ),
     kind = selectBox(
-      [["", msg("By hand")], ...Object.entries(INSTALLERS).map(([v, x]) => [v, x[0]])],
+      [["", msg("By hand")], ...Object.entries(INSTALLERS).map(([v, x]) => [v, x.name])],
       first,
-      () => pick(),
+      (v) => {
+        // what was typed for one tool must not go to another
+        const own = v === u.settings.installer ? u.settings : {};
+        address.value = own.url ?? "";
+        service.value = own.target || (v === u.suggested?.installer && u.suggested.target) || "";
+        [machine.value, project.value = ""] = v === "hostinger" ? (own.target ?? "").split("/") : [""];
+        token.value = "";
+        pick();
+      },
       { "aria-label": msg("Installed by") },
     ),
     test = button(msg("Test"), () =>
@@ -317,12 +389,37 @@ export async function updatesSection(c) {
       }),
     );
   if (u.settings.installer === "hostinger") [machine.value, project.value] = u.settings.target.split("/");
+  const showGuide = () => {
+    const x = INSTALLERS[kind.val],
+      origin = ["coolify", "dokploy"].includes(kind.val) ? originOf(address.value) : "",
+      page = x?.page?.(origin);
+    guideBox.replaceChildren(
+      ...(x?.steps
+        ? [
+            guide(
+              msg("Create the key in {0}", x.name),
+              x.steps(origin),
+              /^https?:/.test(page) && page, // not before the address is typed
+              x.open,
+              kind.val === u.settings.installer && u.has_token,
+            ),
+          ]
+        : []),
+    );
+  };
   const pick = () => {
     const v = kind.val,
-      own = v === u.settings.installer;
-    hint.textContent = INSTALLERS[v]?.[1] ?? msg("You get the news here and run the upgrade yourself.");
+      own = v === u.settings.installer,
+      checked = ["coolify", "dokploy", "hostinger"].includes(v),
+      known = v === "coolify" && !!u.suggested?.target && service.value === u.suggested.target;
+    hint.textContent = v ? (INSTALLERS[v].hint ?? "") : msg("You get the news here and run the upgrade yourself.");
+    hint.hidden = !hint.textContent;
+    showGuide();
+    saveLabel.textContent = checked ? msg("Check and save") : msg("Save");
+    saveHint.textContent = checked ? msg("The key is tried out. Nothing is installed.") : "";
     addressField.hidden = !["coolify", "dokploy", "webhook"].includes(v);
-    serviceField.hidden = !["coolify", "dokploy"].includes(v);
+    serviceField.hidden = known || !["coolify", "dokploy"].includes(v);
+    knownService.hidden = !known;
     machineField.hidden = projectField.hidden = v !== "hostinger";
     tokenField.hidden = ["", "helper"].includes(v);
     helper.hidden = v !== "helper";
@@ -332,11 +429,7 @@ export async function updatesSection(c) {
     addressField.querySelector(".hint").textContent =
       v === "webhook"
         ? msg("It is stored like a password if it holds a secret: only administrators see it.")
-        : msg("Where you open its panel, without a path.");
-    serviceField.querySelector(".hint").textContent =
-      v === "coolify" && u.suggested?.target === service.value
-        ? msg("Filled in by Coolify.")
-        : msg("The last part of the address of its page over there.");
+        : msg("Copy it from the browser while you have {0} open.", INSTALLERS[v]?.name ?? "");
     token.placeholder = own && u.has_token ? msg("Saved") : "";
     test.hidden = !own || !v || !!u.blocked || u.newer.length > 0 || !!running();
   };
@@ -348,13 +441,14 @@ export async function updatesSection(c) {
         body: {
           auto: v ? u.settings.auto : "off",
           installer: v,
-          url: address.value,
+          url: ["coolify", "dokploy", "webhook"].includes(v) ? address.value : "",
           target: v === "hostinger" ? `${machine.value.trim()}/${project.value.trim()}` : service.value,
           token: token.value,
+          check: true, // also a stored key
         },
       });
       token.value = "";
-      toast(msg("Saved"));
+      toast(u.has_token && v !== "webhook" ? msg("The key works. Saved.") : msg("Saved"));
       show();
     });
 
@@ -392,7 +486,6 @@ export async function updatesSection(c) {
   const foot = h("span.push.row");
   let top = []; // the rows about the version, redrawn on every change
   function show() {
-    title.replaceChildren(msg("Updates"), u.newer[0] ? badge(u.newer[0].version, "warn") : "");
     top.forEach((x) => x.remove());
     top = versionRows().filter(Boolean);
     card.prepend(...top);
@@ -417,38 +510,52 @@ export async function updatesSection(c) {
     seen.textContent = u.helper_seen
       ? msg("It looked last on {0}.", formatDate(u.helper_seen))
       : msg("It has not looked yet.");
-    foot.replaceChildren(
-      ...[
-        u.history.length > 0 && button(msg("History"), historyDialog),
-        test,
-        button(msg("Save"), saveInstaller, "primary"),
-      ].filter(Boolean),
-    );
+    foot.replaceChildren(...[u.history.length > 0 && button(msg("History"), historyDialog), test].filter(Boolean));
     pick();
     watch();
   }
   c.cleanup(() => clearTimeout(timer));
+  // whoever has not chosen yet begins there; nothing is installed without it
+  const when = [
+      settingRow(
+        msg("Install by itself"),
+        [msg("Right after the nightly backup. Versions that want something done by hand always wait for you.")],
+        h("div.stack.tight", {}, auto, autoHint),
+      ),
+      settingRow(
+        msg("Time of the night work"),
+        msg("For backups and updates. New scheduled jobs start with this time zone as well."),
+        h("div.stack.tight", {}, h("div.row.start", {}, hour, zone), zoneHint),
+      ),
+    ],
+    who = [
+      settingRow(
+        msg("Installed by"),
+        msg(
+          "A container cannot replace itself, so BaseHive calls whoever runs it. It counts as installed when the new version reports back.",
+        ),
+        h(
+          "div.stack",
+          {},
+          kind,
+          hint,
+          addressField,
+          knownService,
+          serviceField,
+          machineField,
+          projectField,
+          guideBox,
+          tokenField,
+          helper,
+          error,
+          h("div.row.start", {}, button(saveLabel, saveInstaller, "primary"), saveHint),
+        ),
+      ),
+    ];
   const card = h(
     "div.settings-card",
     {},
-    settingRow(
-      msg("Install by itself"),
-      [msg("Right after the nightly backup. Versions that want something done by hand always wait for you.")],
-      h("div.stack.tight", {}, auto, autoHint),
-    ),
-    settingRow(
-      msg("Time of the night work"),
-      msg("For backups and updates. New scheduled jobs start with this time zone as well."),
-      h("div.stack.tight", {}, h("div.row.start", {}, hour, zone), zoneHint),
-    ),
-    settingRow(
-      msg("Installed by"),
-      msg(
-        "A container cannot replace itself, so BaseHive calls whoever runs it. It counts as installed when the new version reports back.",
-      ),
-      h("div.stack", {}, kind, hint, addressField, machineField, projectField, serviceField, tokenField, helper),
-    ),
-    error,
+    ...(u.settings.installer ? [when, who] : [who, when]).flat(),
     h(
       "div.card-foot.row",
       {},
@@ -463,5 +570,5 @@ export async function updatesSection(c) {
     ),
   );
   show();
-  return h("section.stack.tight", { id: "updates" }, title, card);
+  return card;
 }

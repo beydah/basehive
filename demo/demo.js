@@ -35,6 +35,7 @@ const read = (store, k) => {
 };
 const text = {
   about: "BaseHive is a self-hosted backend on Postgres. This demo runs on sample data; nothing is stored.",
+  docs: "Documentation",
   link: "BaseHive on GitHub",
   close: "Close",
   write:
@@ -633,19 +634,20 @@ const connected = (p) =>
       ]
     : [];
 const updates = () => ({
-  version: "0.3.0",
+  version: "0.4.1",
   enabled: true,
   checked_at: ago(5),
   error: "",
   newer: [],
   settings: { auto: "fixes", installer: "coolify", url: "https://coolify.example.com", target: "k4s8wc0demo" },
   has_token: true,
+  chosen: true,
   night: { hour: 3, zone: "Europe/Berlin" },
   history: [
     {
       id: 1,
-      from_version: "0.2.0",
-      to_version: "0.3.0",
+      from_version: "0.4.0",
+      to_version: "0.4.1",
       started_by: "Ada",
       status: "ok",
       error: null,
@@ -653,7 +655,7 @@ const updates = () => ({
     },
   ],
   helper_seen: null,
-  suggested: null,
+  suggested: { installer: "coolify", target: "k4s8wc0demo" },
 });
 const AI = aiRoutes(note, async () => (await server)["/me"]),
   ROUTES = {
@@ -805,11 +807,17 @@ style.replaceSync(`
   body:has(.demo-bar) { display: flex; flex-direction: column; height: 100dvh; }
   body:has(.demo-bar) #root { flex: 1; min-height: 0; contain: layout; } /* the mobile menu is placed below the bar */
   body:has(.demo-bar) .shell { height: 100%; }
-  body:has(.demo-bar) .skip:not(:focus-visible) { translate: 0 -140px; } /* it starts below the bar, so it has to go further up */
+  body:has(.demo-bar) .skip:not(:focus-visible) { translate: 0 -240px; } /* it starts below the bar, so it has to go further up */
   .demo-bar { display: flex; align-items: center; justify-content: center; gap: 4px 14px; flex: none; padding: 4px 8px 4px 14px;
     background: var(--primary); color: var(--primary-ink); font-size: 12.5px; line-height: 1.35; }
   .demo-bar a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
   .demo-bar button { flex: none; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 17px; line-height: 1; cursor: pointer; }
+  @media (max-width: 640px) {
+    .demo-bar { flex-wrap: wrap; justify-content: flex-start; padding-block: 6px; }
+    .demo-bar span { flex: 1 0 calc(100% - 60px); }
+    .demo-bar button { order: 1; }
+    .demo-bar a { order: 2; }
+  }
   .demo-bar button:hover { background: rgb(255 255 255 / 0.18); }
   .demo-bar :focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }`);
 document.adoptedStyleSheets.push(style);
@@ -833,10 +841,12 @@ if (read(sessionStorage, "basehive.demo") !== "closed") {
   await translated;
   const bar = document.createElement("aside"),
     about = document.createElement("span"),
+    docs = document.createElement("a"),
     link = document.createElement("a"),
     close = document.createElement("button");
   bar.className = "demo-bar";
   about.textContent = text.about;
+  Object.assign(docs, { href: "docs/index.html", textContent: text.docs });
   Object.assign(link, { href: REPOSITORY, target: "_blank", rel: "noopener", textContent: text.link });
   Object.assign(close, { type: "button", ariaLabel: text.close, title: text.close, textContent: "×" });
   close.onclick = () => {
@@ -847,6 +857,6 @@ if (read(sessionStorage, "basehive.demo") !== "closed") {
       /* private window: the bar comes back after a reload */
     }
   };
-  bar.append(about, link, close);
+  bar.append(about, docs, link, close);
   document.body.prepend(bar);
 }

@@ -72,6 +72,7 @@ type updateSettings struct {
 	URL    string `json:"url"`
 	Target string `json:"target"`
 	token  string
+	saved  bool // somebody has chosen, be it "by hand"
 }
 
 type updateSecret struct{ Token, URL string }
@@ -217,9 +218,12 @@ func (h *Hub) loadSetting(ctx context.Context, key string, v any) error {
 }
 
 func (h *Hub) loadUpdates(ctx context.Context) (*updateSettings, error) {
-	u := &updateSettings{Auto: "off"}
+	u := &updateSettings{}
 	if err := h.loadSetting(ctx, "updates", u); err != nil {
 		return nil, err
+	}
+	if u.saved = u.Auto != ""; !u.saved {
+		u.Auto = "off"
 	}
 	var sealed []byte
 	err := h.db.QueryRow(ctx, "select value from secrets where key = 'updates'").Scan(&sealed)
@@ -537,7 +541,7 @@ func (h *Hub) updateRoutes(on func(pattern, scope string, fn adminFn)) {
 		h.updates.mu.Lock()
 		c := h.updates.check
 		h.updates.mu.Unlock()
-		out := map[string]any{"version": Version, "enabled": h.cfg.UpdateURL != "", "checked_at": nil, "error": c.Error, "newer": h.newerReleases(), "settings": u, "has_token": u.token != "",
+		out := map[string]any{"version": Version, "enabled": h.cfg.UpdateURL != "", "checked_at": nil, "error": c.Error, "newer": h.newerReleases(), "settings": u, "has_token": u.token != "", "chosen": u.saved || h.cfg.UpdateURL == "" || pinned() != "",
 			"night": h.night.Load(), "history": history, "blocked": nil, "helper_seen": helperSeen(h.cfg.DataDir), "suggested": suggestedInstaller()}
 		if !c.At.IsZero() {
 			out["checked_at"] = c.At
@@ -567,6 +571,7 @@ func (h *Hub) updateRoutes(on func(pattern, scope string, fn adminFn)) {
 		in, err := body[struct {
 			updateSettings
 			Token string `json:"token"`
+			Check bool   `json:"check"` // try the key even if nothing about it has changed
 		}](w, r, 16<<10)
 		if err != nil {
 			return nil, err
@@ -576,12 +581,18 @@ func (h *Hub) updateRoutes(on func(pattern, scope string, fn adminFn)) {
 			return nil, err
 		}
 		u := &in.updateSettings
-		u.token = strings.TrimSpace(in.Token)
+		u.token = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(in.Token), "Bearer "))
+		typed := u.token != ""
 		if u.token == "" && u.Kind == old.Kind && strings.TrimRight(strings.TrimSpace(u.URL), "/") == old.URL { // a stored key only goes to the address it was entered for
 			u.token = old.token
 		}
 		if err := u.check(); err != nil {
 			return nil, err
+		}
+		if in.Check || typed || u.Kind != old.Kind || u.URL != old.URL || u.Target != old.Target { // a wrong key is found now, not on the night of an update
+			if err := tryInstaller(ctx, u); err != nil {
+				return nil, err
+			}
 		}
 		ctx, stop := settled(ctx)
 		defer stop()

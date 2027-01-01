@@ -39,5 +39,6 @@ New here? Start with the [first app in ten minutes](quickstart.md).
 | [Architecture](architecture.md) | how a request travels, what separates projects, why things are the way they are |
 | [Security](../SECURITY.md) | what is protected, what is not, how to report a problem |
 | [Development](development.md) | run it from source, tests, translations, releases |
+| [Changelog](../CHANGELOG.md) | what every version brought, and what to do before an upgrade |
 
 For AI assistants there is [llms.txt](../llms.txt), a short map of this repository.

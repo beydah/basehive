@@ -17,6 +17,8 @@ import {
   settingRow,
   codeBlock,
   errorText,
+  stepList,
+  guide,
 } from "./core.js";
 
 /** True if the project can send emails that lead back to its site. */
@@ -45,6 +47,64 @@ export const secretInput = (o) => textInput({ type: "password", autocomplete: "n
 const section = (title, ...rows) =>
   h("section.stack.tight", {}, title && h("h2", {}, title), h("div.settings-card", {}, rows));
 
+// Email providers: [name, host, port, username if it is the same for all, page, name of the page, steps]
+const MAIL = {
+  google: [
+    "Gmail, Google Workspace",
+    "smtp.gmail.com",
+    587,
+    "",
+    "https://myaccount.google.com/apppasswords",
+    msg("Open app passwords at Google"),
+    [
+      msg("The account needs 2-Step Verification; without it Google offers no app passwords."),
+      msg("Create an app password and use it as the password here, without the spaces."),
+      msg("Username and sender are the full email address of the account."),
+    ],
+  ],
+  resend: [
+    "Resend",
+    "smtp.resend.com",
+    587,
+    "resend",
+    "https://resend.com/api-keys",
+    msg("Open API keys at Resend"),
+    [
+      msg("Verify your domain first under “Domains”."),
+      msg("Create an API key that may send emails and use it as the password here."),
+      msg("The username is always “resend”. The sender is an address of your domain."),
+    ],
+  ],
+  brevo: [
+    "Brevo",
+    "smtp-relay.brevo.com",
+    587,
+    "",
+    "https://app.brevo.com/settings/keys/smtp",
+    msg("Open SMTP keys at Brevo"),
+    [
+      msg("The page shows the login; that is the username here."),
+      msg("Create an SMTP key and use it as the password. An API key does not work."),
+      msg("The sender must be verified at Brevo."),
+    ],
+  ],
+  microsoft: [
+    "Microsoft 365",
+    "smtp.office365.com",
+    587,
+    "",
+    "https://admin.microsoft.com/",
+    msg("Open the Microsoft 365 admin center"),
+    [
+      msg(
+        "An administrator has to allow it for the mailbox: Users > Active users > the person > Mail > “Manage email apps” > “Authenticated SMTP”.",
+      ),
+      msg("It does not work while the security defaults of the organization are on."),
+      msg("Username and sender are the address of the mailbox."),
+    ],
+  ],
+  other: [msg("Other")],
+};
 export async function signIn(c) {
   let saved = await c.api("/sign-in");
   const updates = [], // what each card shows about the saved settings
@@ -167,6 +227,26 @@ export async function signIn(c) {
       host = textInput({ class: "mono", value: s.smtp.host, placeholder: "smtp.example.com" }),
       port = textInput({ class: "mono", inputmode: "numeric", value: s.smtp.port || 587 }),
       user = textInput({ class: "mono", value: s.smtp.user }),
+      mailGuide = h("div"),
+      showMailGuide = (v) => {
+        const [name, , , , page, open, steps] = MAIL[v] ?? [];
+        mailGuide.replaceChildren(
+          ...(steps ? [guide(msg("How to set up {0}", name.split(",")[0]), steps, page, open)] : []),
+        );
+      },
+      provider = selectBox(
+        [["", msg("Choose one")], ...Object.entries(MAIL).map(([v, x]) => [v, x[0]])],
+        s.smtp.host ? (Object.keys(MAIL).find((v) => MAIL[v][1] === s.smtp.host) ?? "other") : "",
+        (v) => {
+          const [, address, number, login] = MAIL[v] ?? [];
+          if (address) {
+            if (login || Object.values(MAIL).some((x) => x[3] && x[3] === user.value)) user.value = login;
+            [host.value, port.value] = [address, number];
+          }
+          showMailGuide(v);
+        },
+        { "aria-label": msg("Email provider") },
+      ),
       password = secretInput(),
       senderName = textInput({ value: s.sender_name, maxlength: 100, placeholder: c.p.name }),
       senderEmail = textInput({ type: "email", value: s.sender_email, placeholder: "hello@example.com" }),
@@ -233,10 +313,13 @@ export async function signIn(c) {
       msg("Email server"),
       notice,
       settingRow(
+        msg("Email provider"),
+        msg("Emails are sent through your provider. Choose it, and the server is filled in."),
+        h("div.stack", {}, provider, mailGuide),
+      ),
+      settingRow(
         msg("Server"),
-        msg(
-          "Emails are sent through the SMTP server of your email provider. You find these details in its help pages.",
-        ),
+        msg("Filled in for the providers above. Of others you find these details in their help pages."),
         field(msg("Host"), host),
         field(msg("Port"), port, msg("Usually 587 or 465")),
       ),
@@ -337,11 +420,7 @@ export async function signIn(c) {
           "div.stack",
           {},
           h("h3", {}, msg("How to set it up")),
-          h(
-            "ol.steps",
-            {},
-            steps.map((x, i) => h("li", {}, h("span.mono.mute", { "aria-hidden": "true" }, i + 1), h("span", {}, x))),
-          ),
+          stepList(steps),
           h("div.row", {}, h("a", { href: url, target: "_blank", rel: "noopener" }, msg("Open {0}", name))),
         ),
         h(

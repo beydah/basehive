@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://beydah.github.io/basehive/"><b>Try the panel in your browser</b></a> ·
   <a href="docs/quickstart.md">First app</a> ·
-  <a href="docs/README.md">Documentation</a> ·
+  <a href="https://beydah.github.io/basehive/docs/">Documentation</a> ·
   <a href="docs/import.md">Move from Supabase</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>

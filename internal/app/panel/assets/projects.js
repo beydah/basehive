@@ -37,6 +37,7 @@ import {
 } from "./core.js";
 import { state, loadProjects, render } from "./shell.js";
 import { templatePicker, applyTemplate } from "./templates.js";
+import { readyList } from "./ready.js";
 
 const slug = (x) =>
   fold(x)
@@ -79,7 +80,8 @@ export async function projects({ me, path, go, reload }) {
     status = "all";
   const listBox = h("div"),
     kept = all.filter((x) => x.status !== "trashed"),
-    trashed = all.filter((x) => x.status === "trashed");
+    trashed = all.filter((x) => x.status === "trashed"),
+    hello = !kept.length && canCreate && welcome(await readyList(me));
   const menu = (b, p) =>
     openMenu(
       b,
@@ -232,7 +234,7 @@ export async function projects({ me, path, go, reload }) {
     listBox.replaceChildren(
       !kept.length
         ? canCreate
-          ? welcome(me)
+          ? hello
           : emptyState("box", msg("No projects yet"), msg("Projects appear here once an administrator adds you."))
         : !shown.length
           ? emptyState("search", msg("No matching projects"), msg("Change the search or the filter."))
@@ -419,7 +421,7 @@ export async function projects({ me, path, go, reload }) {
 
 /** New project dialog; preset: {kind, source, archive}, where archive is the id of a backup. */
 /** First visit: ways to start, then what makes the server ready for real use. */
-function welcome(me) {
+function welcome(list) {
   const start = (glyph, title, text, preset, cls = "") =>
     h(
       "button.start-card",
@@ -427,20 +429,6 @@ function welcome(me) {
       h("span.notice-icon", {}, icon(glyph, 20)),
       h("b", {}, title),
       h("span", {}, text),
-    );
-  const next = (done, title, text, href, run) =>
-    h(
-      "li",
-      {},
-      icon(done ? "check" : "go", 15, done ? "ok" : ""),
-      h(
-        "div",
-        {},
-        run
-          ? h("button.rel", { type: "button", onclick: () => run().catch(showError) }, title)
-          : h("a", { href }, title),
-        h("p.mute", {}, text),
-      ),
     );
   return h(
     "div.stack.welcome",
@@ -460,37 +448,7 @@ function welcome(me) {
         start("link", msg("Move from Supabase"), msg("Tables, policies and users"), { kind: "supabase" }),
       ),
     ),
-    h(
-      "section.card",
-      {},
-      h("div.card-head", {}, h("h2", {}, msg("Before real use"))),
-      h(
-        "ol.steps",
-        {},
-        next(
-          me.second_factor,
-          msg("Turn on two-step sign-in"),
-          msg("The panel can reach all data; a password alone is not enough."),
-          null,
-          async () =>
-            (await import("./account.js")).secondFactorDialog(me, (on) => {
-              me.second_factor = on;
-              render();
-            }),
-        ),
-        me.scopes.includes("server") &&
-          next(
-            false,
-            msg("Send backups to another place"),
-            msg("Nightly backups stay on this server until you connect a bucket."),
-            "#/server",
-          ),
-        me.scopes.includes("server") &&
-          next(false, msg("Limit who can reach the panel"), msg("Choose the addresses that may open it."), "#/server"),
-        me.scopes.includes("members") &&
-          next(false, msg("Invite your team"), msg("Each person gets their own account and permissions."), "#/team"),
-      ),
-    ),
+    h("section.card", {}, h("div.card-head", {}, h("h2", {}, msg("Before real use"))), list),
   );
 }
 /** Stays until the second step is on: a panel that the whole internet can open should not hang on one password. */

@@ -10,18 +10,55 @@ If `BASEHIVE_VERSION` fixes your installation to one version, updates are not of
 
 ## Who installs it
 
-A container cannot replace itself, and BaseHive gets no access to Docker, because that is access to the whole machine. It asks whoever runs the containers. Choose that once under **Server > Updates > Installed by**, and press **Save**:
+A container cannot replace itself, and BaseHive gets no access to Docker, because that is access to the whole machine. It asks whoever runs the containers. Choose that once under **Server > Updates > Installed by**:
 
-| Runs on | What to enter |
+| Runs on | What you need |
 | --- | --- |
-| This machine, set up with `install.sh` | Nothing. Run the [command below](#on-your-own-machine) once, then choose **This machine (Docker Compose)**. |
-| Coolify | Its address, the id of the service (filled in by itself) and, as key, an API token with the single permission `deploy`. Turn on the API under **Settings > Advanced**. |
-| Dokploy | Its address, as id of the service the compose id from the address of its page, and an API key from **Settings > Profile**. Keep `pull_policy: always` from [our file](../deploy/dokploy/docker-compose.yml), otherwise Dokploy starts the old image again. |
-| Hostinger, Docker manager of a VPS | The id of the virtual machine (the number in the address of its page), the name of the project and an API key from hPanel. |
-| Another tool | An address that is called with `POST`, such as the webhook of a stack in Portainer. It has to pull the images and start the containers again. |
+| [Coolify](#coolify) | its address and a key |
+| [Dokploy](#dokploy) | its address, the address of the page of your service, and a key |
+| [Hostinger](#hostinger), Docker manager of a VPS | the address of the page of your VPS, the name of the project, and a key |
+| [This machine](#on-your-own-machine), set up with `install.sh` | nothing; run one command once |
+| [Another tool](#another-tool), such as Portainer | an address that is called |
 | By hand | Nothing. You get the news and [upgrade yourself](installation.md#upgrading). |
 
-Keys, and the address of another tool, are stored encrypted. After you have saved, **Test** installs the running version once more, so you find out today and not on the day of an update whether it works. Apps may be gone for a minute. The button is only there while no newer version waits. With Dokploy, Hostinger and other tools the test shows that they accept the order; they may leave containers alone that are up to date.
+**Check and save** tries the key out and says what is wrong with it; nothing is installed. Keys, and the address of another tool, are stored encrypted.
+
+After that, **Test** installs the running version once more, so you find out today and not on the day of an update whether everything works. Apps may be gone for a minute. The button is only there while no newer version waits. With Dokploy, Hostinger and other tools the test shows that they accept the order; they may leave containers alone that are up to date.
+
+### Coolify
+
+1. Open Coolify and copy its address from the browser, for example `https://coolify.example.com`. Enter it as **Address**. BaseHive keeps only the part it needs.
+2. In Coolify open **Keys & Tokens > API Tokens** (`/security/api-tokens`) and press **New Token**.
+3. **Description**: any name. **Expires in**: choose **Never**. Coolify suggests 30 days, and updates stop on that day.
+4. **Permissions**: choose `deploy` and take `read` away. This key can start your services again, but not read or change them.
+5. Press **Create Token** and copy the key at once; Coolify shows it only this one time. Enter it in BaseHive as **Key** and press **Check and save**.
+
+The id of the service is filled in by Coolify. If BaseHive asks for it, open the service in Coolify and paste the address of that page.
+
+| BaseHive says | What to do |
+| --- | --- |
+| The API of Coolify is off | In Coolify, turn on **Settings > Advanced > API access**. |
+| Coolify does not accept calls from this server | On the same page, add the address of the server to **Allowed IPs**, or leave that field empty. |
+| Coolify does not know this key | Copy the whole key, with the number and the `\|` in front. If it is gone, create a new one. |
+| This key may not install updates | The key has no `deploy` permission. Create a new one. |
+
+### Dokploy
+
+1. Copy the address of Dokploy from the browser and enter it as **Address**.
+2. Open the service of BaseHive there and paste the address of that page as **Id of the service**. The id is taken from it.
+3. Click your name at the bottom of the menu, then **Profile**, and create a key under **API keys**. It may have full access or only read and deploy the service of BaseHive. Copy it at once.
+
+Keep `pull_policy: always` from [our file](../deploy/dokploy/docker-compose.yml), otherwise Dokploy starts the old image again.
+
+### Hostinger
+
+1. Open your VPS in hPanel and paste the address of that page as **Id of the virtual machine**. The number is taken from it.
+2. Enter the name of the project as the Docker manager shows it.
+3. On the [API page of hPanel](https://hpanel.hostinger.com/profile/api) press **New token**, choose how long it is valid, and copy it at once. When it runs out, updates stop until you enter a new one.
+
+### Another tool
+
+BaseHive calls an address with `POST`. Whatever answers there has to pull the images and start the containers again. In Portainer (Business Edition): **Stacks > your stack > Editor > Webhooks > Create a stack webhook**, then **Copy link**.
 
 ### On your own machine
 

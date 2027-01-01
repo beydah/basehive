@@ -1,9 +1,10 @@
-// Copies the panel to demo/dist, adds the demo scripts and the recorded data. Any static web server can show the result,
+// The website: copies the panel to demo/dist, adds the demo scripts and the recorded data, and below docs/ the documentation. Any static web server can show the result,
 // also below a path like /basehive/.   node demo/build.mjs [target folder]
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildDocs } from "./docs.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)),
   panel = resolve(process.env.PANEL_DIR ?? join(here, "../internal/app/panel")),
@@ -17,7 +18,12 @@ const files = (dir) =>
 // Like on the server the folder name contains a hash: after an update nobody gets a mix of old and new files.
 const scripts = readdirSync(here).filter((x) => /^demo.*\.js(on)?$/.test(x)),
   hash = createHash("sha256");
-for (const f of [...files(panel), ...scripts.map((x) => join(here, x)), ...files(join(here, "data"))])
+for (const f of [
+  ...files(panel),
+  ...scripts.map((x) => join(here, x)),
+  ...files(join(here, "data")),
+  ...files(join(here, "docs")),
+])
   hash.update(readFileSync(f));
 const assets = `assets/${hash.digest("hex").slice(0, 12)}`;
 
@@ -48,7 +54,11 @@ writeFileSync(
     .replace(shell, (x, space) => `${space}<script type="module" src="assets/demo.js"></script>\n${x}`)
     .replaceAll('"assets/', `"${assets}/`),
 );
+const { ICONS } = await import(pathToFileURL(join(panel, "assets/icons.js"))),
+  pages = buildDocs({ dist, assets, policy, icons: ICONS });
 writeFileSync(join(dist, ".nojekyll"), ""); // GitHub Pages: serve the files as they are
 
 const all = files(dist);
-console.log(`${dist}: ${all.length} files, ${(all.reduce((a, f) => a + statSync(f).size, 0) / 1024).toFixed(0)} KB`);
+console.log(
+  `${dist}: ${pages} pages of documentation, ${all.length} files, ${(all.reduce((a, f) => a + statSync(f).size, 0) / 1024).toFixed(0)} KB`,
+);

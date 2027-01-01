@@ -49,13 +49,13 @@ jobs:
           cache: npm
           cache-dependency-path: tests/package-lock.json
       - name: Formatting
-        run: npx --yes prettier@3.10.3 --check internal/app/panel/index.html "internal/app/panel/assets/*.{js,css}" "tests/*.{js,mjs}" "demo/*.{js,mjs}" "deploy/**/*.mjs"
+        run: npx --yes prettier@3.10.3 --check internal/app/panel/index.html "internal/app/panel/assets/*.{js,css}" "tests/*.{js,mjs}" "demo/*.{js,mjs}" "demo/docs/*" "deploy/**/*.mjs"
       - name: Mistakes
-        run: npx --yes eslint@10.17.0 -c tests/eslint.config.mjs internal/app/panel/assets tests demo/*.js demo/*.mjs
+        run: npx --yes eslint@10.17.0 -c tests/eslint.config.mjs internal/app/panel/assets tests demo/*.js demo/*.mjs demo/docs/*.js
       - run: npm ci --ignore-scripts
         working-directory: tests
       - name: Texts and modules
-        run: node --test texts.test.mjs panel.test.mjs
+        run: node --test texts.test.mjs panel.test.mjs website.test.mjs
         working-directory: tests
 
   integration:

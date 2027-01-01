@@ -1,5 +1,6 @@
 {
   "about": "BaseHive, kendi sunucunda çalışan Postgres tabanlı bir arka uçtur. Bu demo örnek verilerle çalışır; hiçbir şey kaydedilmez.",
+  "docs": "Belgeler",
   "link": "GitHub'da BaseHive",
   "close": "Kapat",
   "write": "Bunun için gerçek bir sunucu gerekir. Demoda tabloları, satırları, anahtarları, belgeleri, hafızayı ve kuyrukları değiştirebilirsin. Gerisi için BaseHive'ı kur.",

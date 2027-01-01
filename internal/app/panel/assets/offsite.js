@@ -21,31 +21,76 @@ import {
   settingRow,
   searchBox,
   fold,
+  guide,
+  docsPage,
 } from "./core.js";
 import { state } from "./shell.js";
 import { watchJob } from "./projects.js";
 import { cardError, secretInput } from "./signin.js";
 
-// [name, address for a region, example region, hint]
+// [name, address for a region, example region, hint, page, name of the page, steps]
 const STORAGES = {
-  aws: ["AWS S3", (r) => `https://s3.${r}.amazonaws.com`, "eu-central-1", msg("The region is part of the address.")],
+  aws: [
+    "AWS S3",
+    (r) => `https://s3.${r}.amazonaws.com`,
+    "eu-central-1",
+    msg("The region is part of the address."),
+    "https://console.aws.amazon.com/s3/",
+    msg("Open S3 in the AWS console"),
+    [
+      msg("Press “Create bucket”. Note its name and its region, such as eu-central-1."),
+      [
+        msg("Under IAM > Users create a user for BaseHive that may list, read, write and delete in this bucket."),
+        " ",
+        h(
+          "a",
+          { href: docsPage("backups#copies-outside-the-server"), target: "_blank", rel: "noreferrer" },
+          msg("Policy to copy"),
+        ),
+        ".",
+      ],
+      msg("Open the user > “Security credentials” > “Create access key”, and copy both parts."),
+    ],
+  ],
   r2: [
     "Cloudflare R2",
     () => "https://ACCOUNT_ID.r2.cloudflarestorage.com",
     "auto",
     msg("Replace ACCOUNT_ID with your Cloudflare account ID."),
+    "https://dash.cloudflare.com/?to=/:account/r2/overview",
+    msg("Open R2 in the Cloudflare dashboard"),
+    [
+      msg("Create a bucket and note its name."),
+      msg("Press “Manage” next to “API Tokens”, then “Create Account API token”."),
+      msg("Permission: “Object Read & Write”, only for this bucket."),
+      msg("The next page shows both keys and the address of the storage. Copy all three; they are shown only once."),
+    ],
   ],
   b2: [
     "Backblaze B2",
     (r) => `https://s3.${r}.backblazeb2.com`,
     "eu-central-003",
     msg("The region is part of the address."),
+    "https://secure.backblaze.com/b2_buckets.htm",
+    msg("Open the buckets in Backblaze"),
+    [
+      msg("Create a private bucket. Its “Endpoint” contains the region: s3.eu-central-003.backblazeb2.com."),
+      msg("Under “Application Keys” press “Add a New Application Key”: for this bucket, “Read and Write”."),
+      msg("keyID is the access key, applicationKey the secret key. Copy both; the second is shown only once."),
+    ],
   ],
   hetzner: [
     "Hetzner",
     (r) => `https://${r}.your-objectstorage.com`,
     "fsn1",
     msg("The region is the location of the bucket: fsn1, nbg1 or hel1."),
+    "https://console.hetzner.com/",
+    msg("Open the Hetzner console"),
+    [
+      msg("Open your project, then “Object Storage”, and create a private bucket. Note its location."),
+      msg("In the same project: “Security” > “S3 Credentials” > “Generate credentials”."),
+      msg("Copy both keys. The secret key is shown only once."),
+    ],
   ],
   other: [msg("Other"), () => "", "us-east-1", msg("MinIO or any other storage that speaks the S3 protocol.")],
 };
@@ -71,7 +116,6 @@ export async function offsiteSection(c) {
   let saved = await api("/settings/offsite");
   const s = saved.settings,
     { el: error, attempt } = cardError(),
-    title = h("h2.row"),
     form = h("div.settings-card"),
     actions = h("span.push.row"),
     copies = h("div.stack");
@@ -87,6 +131,7 @@ export async function offsiteSection(c) {
       value: s.keep_days,
       "aria-label": msg("Days to keep nightly copies"),
     }),
+    guideBox = h("div"),
     storageHint = h("span.hint");
   let lastRegion;
   const fillAddress = () => {
@@ -100,6 +145,10 @@ export async function offsiteSection(c) {
       region.value = lastRegion = own.region || STORAGES[v][2];
       endpoint.value = own.endpoint || STORAGES[v][1](lastRegion);
       storageHint.textContent = STORAGES[v][3];
+      const [name, , , , page, open, steps] = STORAGES[v];
+      guideBox.replaceChildren(
+        ...(steps ? [guide(msg("Bucket and key at {0}", name), steps, page, open, own && saved.has_secret)] : []),
+      );
     },
     storage = segmented(
       Object.entries(STORAGES).map(([v, x]) => [v, x[0]]),
@@ -150,7 +199,6 @@ export async function offsiteSection(c) {
   function show() {
     const on = saved.settings.enabled,
       last = saved.status;
-    title.replaceChildren(msg("Off-site backups"), on ? badge(msg("on"), "good") : badge(msg("off")));
     secretKey.placeholder = saved.has_secret ? msg("Saved") : "";
     status.forEach((x) => x.remove());
     status = !on
@@ -203,7 +251,7 @@ export async function offsiteSection(c) {
       msg(
         "Every finished backup is also copied to a storage bucket, so that it survives the loss of this server. Create the bucket and a key for it at your storage provider first.",
       ),
-      h("div.stack.tight", {}, storage, storageHint),
+      h("div.stack", {}, h("div.stack.tight", {}, storage, storageHint), guideBox),
     ),
     settingRow(
       msg("Bucket"),
@@ -249,7 +297,7 @@ export async function offsiteSection(c) {
     ),
   );
   show();
-  return h("section.stack.tight", {}, title, form, copies);
+  return h("section.stack.tight", {}, form, copies);
 }
 
 const PAGE = 50;

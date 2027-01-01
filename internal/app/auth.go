@@ -31,6 +31,7 @@ type User struct {
 	AppMeta     json.RawMessage `json:"app_metadata"`
 	UserMeta    json.RawMessage `json:"user_metadata"`
 	Identities  json.RawMessage `json:"identities"`
+	Factors     json.RawMessage `json:"factors,omitempty"` // second steps at sign-in, see mfa.go
 	BannedUntil *time.Time      `json:"banned_until,omitempty"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
@@ -42,11 +43,16 @@ type User struct {
 
 const userCols = `id::text, aud, role, coalesce(email, ''), email_confirmed_at, coalesce(phone, ''), last_sign_in_at, raw_app_meta_data, raw_user_meta_data, banned_until, created_at, updated_at,
 	(select coalesce(jsonb_agg(jsonb_build_object('identity_id', i.id, 'id', i.provider_id, 'user_id', i.user_id, 'identity_data', i.identity_data, 'provider', i.provider, 'last_sign_in_at', i.last_sign_in_at,
-		'created_at', i.created_at, 'updated_at', i.updated_at) order by i.created_at), '[]') from auth.identities i where i.user_id = users.id)`
+		'created_at', i.created_at, 'updated_at', i.updated_at) order by i.created_at), '[]') from auth.identities i where i.user_id = users.id),
+	(select jsonb_agg(jsonb_build_object('id', f.id, 'friendly_name', f.friendly_name, 'factor_type', f.factor_type, 'status', f.status, 'created_at', f.created_at, 'updated_at', f.updated_at) order by f.created_at)
+		from auth.mfa_factors f where f.user_id = users.id)`
+
+// hasStep is the condition in a query on auth.users; the same as secondStep.
+const hasStep = "exists (select from auth.mfa_factors f where f.user_id = users.id and f.status = 'verified')"
 
 func scanUser(r pgx.Row, extra ...any) (*User, error) {
 	u := &User{}
-	err := r.Scan(append([]any{&u.ID, &u.Aud, &u.Role, &u.Email, &u.EmailConf, &u.Phone, &u.LastSignIn, &u.AppMeta, &u.UserMeta, &u.BannedUntil, &u.CreatedAt, &u.UpdatedAt, &u.Identities}, extra...)...)
+	err := r.Scan(append([]any{&u.ID, &u.Aud, &u.Role, &u.Email, &u.EmailConf, &u.Phone, &u.LastSignIn, &u.AppMeta, &u.UserMeta, &u.BannedUntil, &u.CreatedAt, &u.UpdatedAt, &u.Identities, &u.Factors}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotFound
 	}
@@ -137,7 +143,16 @@ func cleanEmail(e string) (string, *authError) {
 
 // ---- sessions ----
 
-func (s *Server) session(ctx context.Context, tx pgx.Tx, u *User, sid, method string, parent *int64) (map[string]any, error) {
+func (s *Server) session(ctx context.Context, tx pgx.Tx, u *User, sid string, parent *int64) (map[string]any, error) {
+	var first amr
+	var second *int64
+	if err := tx.QueryRow(ctx, "select method, extract(epoch from created_at)::bigint, case when factor_id is not null then extract(epoch from factor_at)::bigint end from auth.sessions where id = $1", sid).Scan(&first.Method, &first.Timestamp, &second); err != nil {
+		return nil, err
+	}
+	aal, how := "aal1", []amr{first}
+	if second != nil {
+		aal, how = "aal2", []amr{{"totp", *second}, first} // the latest first
+	}
 	rt := randToken(32)
 	if _, err := tx.Exec(ctx, "insert into auth.refresh_tokens(token_hash, session_id, parent_id) values ($1, $2, $3)", hashToken(rt), sid, parent); err != nil {
 		return nil, err
@@ -145,7 +160,7 @@ func (s *Server) session(ctx context.Context, tx pgx.Tx, u *User, sid, method st
 	now := time.Now()
 	exp := now.Add(accessTTL).Unix()
 	at, err := s.signer.Sign(Claims{Sub: u.ID, Aud: "authenticated", Exp: exp, Iat: now.Unix(), Email: u.Email, Phone: u.Phone, AppMeta: rawOr(u.AppMeta, "{}"),
-		UserMeta: rawOr(u.UserMeta, "{}"), Role: "authenticated", AAL: "aal1", AMR: []amr{{method, now.Unix()}}, SessionID: sid})
+		UserMeta: rawOr(u.UserMeta, "{}"), Role: "authenticated", AAL: aal, AMR: how, SessionID: sid})
 	if err != nil {
 		return nil, err
 	}
@@ -244,10 +259,10 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, tok string) {
 	var fail *authError
 	err := pgx.BeginFunc(ctx, s.db.Sys, func(tx pgx.Tx) error {
 		var id int64
-		var sid, uid, method string
+		var sid, uid string
 		var used, revoked *time.Time
-		err := tx.QueryRow(ctx, `select t.id, t.used_at, s.id::text, s.user_id::text, s.method, s.revoked_at from auth.refresh_tokens t join auth.sessions s on s.id = t.session_id
-			where t.token_hash = $1 for update of t, s`, hashToken(tok)).Scan(&id, &used, &sid, &uid, &method, &revoked)
+		err := tx.QueryRow(ctx, `select t.id, t.used_at, s.id::text, s.user_id::text, s.revoked_at from auth.refresh_tokens t join auth.sessions s on s.id = t.session_id
+			where t.token_hash = $1 for update of t, s`, hashToken(tok)).Scan(&id, &used, &sid, &uid, &revoked)
 		if errors.Is(err, pgx.ErrNoRows) {
 			fail = &authError{400, "refresh_token_not_found", "Invalid Refresh Token: Refresh Token Not Found"}
 			return nil
@@ -285,7 +300,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, tok string) {
 		if _, err := tx.Exec(ctx, "update auth.sessions set refreshed_at = now() where id = $1", sid); err != nil {
 			return err
 		}
-		out, err = s.session(ctx, tx, u, sid, method, &id)
+		out, err = s.session(ctx, tx, u, sid, &id)
 		return err
 	})
 	if len(dead) > 0 {
@@ -308,18 +323,32 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, tok string) {
 func (s *Server) killSessions(ctx context.Context, uid, only, keep string) error {
 	ctx, stop := settled(ctx)
 	defer stop()
-	rows, err := s.db.Sys.Query(ctx, `update auth.sessions set revoked_at = now() where user_id = $1 and revoked_at is null
+	var ids []string
+	err := pgx.BeginFunc(ctx, s.db.Sys, func(tx pgx.Tx) (err error) {
+		ids, err = endSessions(ctx, tx, uid, only, keep)
+		return err
+	})
+	if err == nil {
+		s.ended(ids)
+	}
+	return err
+}
+
+// endSessions does the part in the database; call ended with the answer once the transaction is committed.
+func endSessions(ctx context.Context, tx pgx.Tx, uid, only, keep string) ([]string, error) {
+	rows, err := tx.Query(ctx, `update auth.sessions set revoked_at = now() where user_id = $1 and revoked_at is null
 		and ($2 = '' or id::text = $2) and ($3 = '' or id::text <> $3) returning id::text`, uid, only, keep)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (s *Server) ended(ids []string) {
+	if len(ids) > 0 {
+		s.revoked.add(ids)
+		s.rt.dropSessions(ids)
 	}
-	s.revoked.add(ids)
-	s.rt.dropSessions(ids)
-	return nil
 }
 
 func (s *Server) authUser(w http.ResponseWriter, r *http.Request) (*Claims, bool) {
@@ -362,15 +391,24 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		authErr(w, 400, "bad_json", "Could not parse request body as JSON")
 		return
 	}
+	if in.Password != nil || in.Email != nil && *in.Email != "" && !strings.EqualFold(strings.TrimSpace(*in.Email), c.Email) {
+		if enrolled, passed, err := s.assurance(r.Context(), s.db.Sys, c); err != nil {
+			s.authFail(w, err)
+			return
+		} else if enrolled && !passed { // also after a link for a forgotten password: a taken-over mailbox is not enough
+			s.authFail(w, errNeedStep)
+			return
+		}
+	}
 	newEmail := ""
 	if in.Email != nil && *in.Email != "" && !strings.EqualFold(strings.TrimSpace(*in.Email), c.Email) {
 		var err error
-		if newEmail, err = s.changeEmail(r.Context(), r, c.Sub, *in.Email, in.flow); err != nil {
+		if newEmail, err = s.changeEmail(r.Context(), r, c, *in.Email, in.flow); err != nil {
 			s.authFail(w, err)
 			return
 		}
 	}
-	u, err := s.updateUser(r.Context(), c.Sub, userPatch{Password: in.Password, UserMeta: in.Data, keep: c.SessionID})
+	u, err := s.updateUser(r.Context(), c.Sub, userPatch{Password: in.Password, UserMeta: in.Data, by: c, asked: newEmail})
 	if err != nil {
 		s.authFail(w, err)
 		return
@@ -410,7 +448,8 @@ type userPatch struct {
 	AppMeta      json.RawMessage `json:"app_metadata"`
 	BanDuration  *string         `json:"ban_duration"`
 	Role         *string         `json:"role"`
-	keep         string
+	by           *Claims         // the user itself; empty for an administrator
+	asked        string          // the address that the same request wants to change to
 }
 
 func checkMeta(b json.RawMessage) *authError {
@@ -503,26 +542,52 @@ func (s *Server) updateUser(ctx context.Context, id string, p userPatch) (*User,
 		t := time.Now().Add(min(d, 100*365*24*time.Hour))
 		ban = &t
 	}
-	u, err := scanUser(s.db.Sys.QueryRow(ctx, `update auth.users set email = coalesce($2, email), encrypted_password = coalesce($3, encrypted_password),
+	var u *User
+	var ids []string
+	ctx, stop := settled(ctx) // a closed connection must not hide which sessions ended
+	defer stop()
+	err := pgx.BeginFunc(ctx, s.db.Sys, func(tx pgx.Tx) (err error) {
+		keep := ""
+		if p.by != nil {
+			keep = p.by.SessionID
+			if hash != nil {
+				if err := s.mayChange(ctx, tx, p.by); err != nil {
+					return err
+				}
+			}
+		}
+		moved := false
+		if email != nil {
+			if err := tx.QueryRow(ctx, "select email is distinct from $2 from auth.users where id = $1", id, *email).Scan(&moved); errors.Is(err, pgx.ErrNoRows) {
+				return errNotFound
+			} else if err != nil {
+				return err
+			}
+		}
+		u, err = scanUser(tx.QueryRow(ctx, `update auth.users set email = coalesce($2, email), encrypted_password = coalesce($3, encrypted_password),
 		phone = case when $4::text is null then phone else nullif($4, '') end,
 		email_confirmed_at = case when $5::bool is null then email_confirmed_at when $5 then coalesce(email_confirmed_at, now()) end,
 		raw_user_meta_data = (select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(raw_user_meta_data || $6::jsonb) where value <> 'null'),
 		raw_app_meta_data = (select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(raw_app_meta_data || $7::jsonb) where value <> 'null'),
 		banned_until = case when $8 then $9 else banned_until end, updated_at = now() where id = $1 returning `+userCols,
-		id, email, hash, p.Phone, p.EmailConfirm, rawOr(p.UserMeta, "{}"), rawOr(p.AppMeta, "{}"), p.BanDuration != nil, ban))
+			id, email, hash, p.Phone, p.EmailConfirm, rawOr(p.UserMeta, "{}"), rawOr(p.AppMeta, "{}"), p.BanDuration != nil, ban))
+		if err != nil {
+			return err
+		}
+		if hash != nil || moved { // links that somebody else may have asked for, a change of the address too
+			if _, err := tx.Exec(ctx, "delete from auth.one_time_tokens where user_id = $1 and kind in ('recovery', 'magiclink', 'email_change') and email <> $2", id, p.asked); err != nil {
+				return err
+			}
+		}
+		if hash != nil || ban != nil {
+			ids, err = endSessions(ctx, tx, id, "", keep)
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	if hash != nil {
-		if _, err := s.db.Sys.Exec(ctx, "delete from auth.one_time_tokens where user_id = $1 and kind in ('recovery', 'magiclink')", id); err != nil {
-			return nil, err
-		}
-	}
-	if hash != nil || ban != nil {
-		if err := s.killSessions(ctx, id, "", p.keep); err != nil {
-			return nil, err
-		}
-	}
+	s.ended(ids)
 	return u, nil
 }
 
@@ -683,6 +748,7 @@ func (s *Server) authRoutes(m *http.ServeMux) {
 			}
 		}
 	}
+	s.mfaRoutes(m, key, service)
 	m.HandleFunc("POST /auth/v1/admin/generate_link", service(s.generateLink))
 	m.HandleFunc("POST /auth/v1/invite", service(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

@@ -78,6 +78,11 @@ func (h *Hub) importInto(ctx context.Context, dsn string, np *Project, j *job) e
 		return fmt.Errorf("users: %w", err)
 	}
 	j.say("%d users moved with their passwords (passwords did not change)", users)
+	if n, err := copyFactors(ctx, src, sys, h.cfg.Master); err != nil {
+		return fmt.Errorf("second steps: %w", err)
+	} else if n > 0 {
+		j.say("%d authenticator apps for the second step at sign-in moved", n)
+	}
 
 	dump := filepath.Join(c.DataDir, "import.dump")
 	defer os.Remove(dump)
@@ -155,8 +160,8 @@ func leftBehind(ctx context.Context, src *pgx.Conn, j *job) {
 			and exists (select from pg_class c where relnamespace = n.oid and relkind in ('r', 'p', 'v', 'm')) order by 1`, func(l string) {
 			j.say("Warning: only the schema public was moved. There are tables in other schemas too: %s", l)
 		}},
-		{"auth.mfa_factors", "select count(distinct user_id)::text from auth.mfa_factors where status::text = 'verified' having count(*) > 0", func(l string) {
-			j.say("Warning: %s users sign in with a second step at the source. Here their password alone is enough", l)
+		{"auth.mfa_factors", "select count(*)::text from (select user_id from auth.mfa_factors where status::text = 'verified' group by user_id having not bool_or(" + plainFactor + ")) x having count(*) > 0", func(l string) {
+			j.say("Warning: the second step at sign-in of %s users could not be moved (a phone number, a passkey or an encrypted secret). Here their password alone is enough until they set it up again", l)
 		}},
 	} {
 		l, err := names(x.table, x.query)
@@ -193,6 +198,43 @@ func copyUsers(ctx context.Context, src *pgx.Conn, sys *pgxpool.Pool) (int64, er
 		return 0, hideDSN(rows.Err())
 	}
 	return sys.CopyFrom(ctx, pgx.Identifier{"auth", "users"}, []string{"id", "aud", "role", "email", "encrypted_password", "email_confirmed_at", "phone", "last_sign_in_at", "raw_app_meta_data", "raw_user_meta_data", "banned_until", "created_at", "updated_at"}, pgx.CopyFromRows(all))
+}
+
+// plainFactor: authenticator apps whose secret Supabase did not encrypt; the key to the others stays there.
+const plainFactor = "factor_type::text = 'totp' and coalesce(secret, '') ~ '^[A-Z2-7]{16,128}=*$' and length(rtrim(secret, '=')) % 8 in (0, 2, 4, 5, 7)"
+
+func copyFactors(ctx context.Context, src *pgx.Conn, sys *pgxpool.Pool, key string) (int64, error) {
+	var has bool
+	if err := src.QueryRow(ctx, "select to_regclass('auth.mfa_factors') is not null").Scan(&has); err != nil || !has {
+		return 0, hideDSN2(err)
+	}
+	rows, err := src.Query(ctx, `select id, user_id, case when trim(friendly_name) <> '' then left(friendly_name, 100) else '' end, rtrim(secret, '='), coalesce(created_at, now()), coalesce(updated_at, now())
+		from auth.mfa_factors f where status::text = 'verified' and `+plainFactor+` and exists (select from auth.users u where u.id = f.user_id) order by created_at`)
+	if err != nil {
+		return 0, hideDSN(err)
+	}
+	all := [][]any{}
+	for rows.Next() {
+		v, err := rows.Values()
+		if err != nil {
+			rows.Close()
+			return 0, err
+		}
+		secret, err := totp32.DecodeString(v[3].(string))
+		if err != nil {
+			rows.Close()
+			return 0, errors.New("a secret is not valid base32") // never quote it
+		}
+		if v[3], err = seal(key, mfaLabel, secret); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		all = append(all, append(v, "verified"))
+	}
+	if rows.Err() != nil {
+		return 0, hideDSN(rows.Err())
+	}
+	return sys.CopyFrom(ctx, pgx.Identifier{"auth", "mfa_factors"}, []string{"id", "user_id", "friendly_name", "secret", "created_at", "updated_at", "status"}, pgx.CopyFromRows(all))
 }
 
 // importExtensions puts the extensions of the source into the same schema; the ones we do not have or cannot install are only reported.

@@ -101,7 +101,7 @@ Checked in December 2026. How our numbers were measured: [docs/benchmarks.md](do
 ## What is inside
 
 - **Data API** that understands the PostgREST query language: filters, embedding, upserts, functions. Row level security decides what each person sees, and it is on by default for new tables.
-- **Sign-in** with passwords, email links and codes, Google and GitHub. Email confirmation, password reset and invitations through your own mail server.
+- **Sign-in** with passwords, email links and codes, Google and GitHub, and a second step with an authenticator app. Email confirmation, password reset and invitations through your own mail server.
 - **Realtime**: database changes, broadcast and presence. Subscribers only get rows they may read; delete events carry just the primary key.
 - **File storage** with public and private buckets, signed links and row policies.
 - **Panel** in English and Turkish: spreadsheet-like table editor, SQL editor, schema diagram, visual policies, CSV and Excel import, ready-made schemas, logs, security and performance advisor with one-click fixes.
@@ -138,7 +138,7 @@ One Go binary serves the API, the panel, HTTPS and the MCP endpoint. There are [
 
 - **Version 0.3 is a beta.** The API may still change, and there has been **no independent security audit yet**. Keep it behind HTTPS and an allow list, and do not make it the only home of data you cannot lose. See [SECURITY.md](SECURITY.md).
 - One server, one Postgres: no replication, no high availability, no point-in-time recovery.
-- Not supported: your own Edge Functions, GraphQL, SMS sign-in, anonymous users, SAML, image transformations, private realtime channels. Triggers on `auth.users` are not possible.
+- Not supported: your own Edge Functions, GraphQL, SMS sign-in, passkeys, anonymous users, SAML, image transformations, private realtime channels. Triggers on `auth.users` are not possible.
 - Visitors who are not signed in can only read tables, unless you allow more with a policy template or `grant insert ... to anon`.
 - Only the `public` schema is reachable through the API, plus the queues.
 - Updates and connected apps have been tested against stand-ins for Vercel, Netlify, Dokploy and Hostinger; reports from real accounts are welcome.

@@ -1,7 +1,7 @@
 // Shared helpers: signs in to the local BaseHive server as administrator; every test file creates its own tables.
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 
 const envText = (() => {
   for (const p of [process.env.BASEHIVE_ENV, "../.env", ".env"])
@@ -77,6 +77,17 @@ export async function signedIn(key, user, o = {}) {
   const { data, error } = await c.auth.signInWithPassword({ email: user.email, password: user.password });
   if (error) throw error;
   return Object.assign(c, { session: data.session });
+}
+/** The code of an authenticator app. A code works once: a test that needs more takes the steps -1, 0 and 1 in this order. */
+export function totp(secret, step = 0) {
+  const bits = [...secret]
+    .map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0"))
+    .join("");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const at = Buffer.alloc(8);
+  at.writeBigInt64BE(BigInt(Math.floor(Date.now() / 30000) + step));
+  const m = createHmac("sha1", key).update(at).digest();
+  return String((m.readUInt32BE(m.at(-1) & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
 }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function until(condition, ms = 5000, message = "the expected thing did not happen") {

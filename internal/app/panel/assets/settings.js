@@ -447,6 +447,7 @@ const ACTIONS = {
   "user.invite": msg("User invited"),
   "user.link": msg("Sign-in link created"),
   "user.sign_out": msg("User sessions ended"),
+  "user.factor_remove": msg("Second step of a user removed"),
   sql: msg("SQL run"),
   "extension.enable": msg("Extension turned on"),
   "extension.disable": msg("Extension turned off"),

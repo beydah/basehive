@@ -1,23 +1,11 @@
 // Two-step sign-in to the panel. Uses a team member, never the root account that the other tests sign in with.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
-import { admin, BASE, suffix, sleep } from "./helpers.mjs";
+import { admin, BASE, suffix, sleep, totp } from "./helpers.mjs";
 
 const email = `two-step-${suffix}@example.test`,
   password = "a long password " + suffix;
 let id;
-const totp = (secret, at = Date.now()) => {
-  const bits = [...secret]
-    .map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0"))
-    .join("");
-  const key = Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2))),
-    step = Buffer.alloc(8);
-  step.writeBigInt64BE(BigInt(Math.floor(at / 30000)));
-  const h = createHmac("sha1", key).update(step).digest(),
-    o = h[19] & 15;
-  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0");
-};
 const post = (path, body, headers = {}) =>
   fetch(`${BASE}/admin/v1${path}`, { method: "POST", headers, body: JSON.stringify(body) });
 const login = async (x = {}) => {

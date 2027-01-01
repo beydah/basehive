@@ -240,7 +240,7 @@ func (s *Server) providerUser(ctx context.Context, provider string, p *oauthProf
 				return &authError{403, "provider_email_needs_verification", "The provider did not return a verified email address"}
 			}
 			var confirmed bool
-			err := tx.QueryRow(ctx, "select id::text, email_confirmed_at is not null from auth.users where lower(email) = $1 for update", email).Scan(&uid, &confirmed)
+			err := tx.QueryRow(ctx, "select id::text, email_confirmed_at is not null or "+hasStep+" from auth.users where lower(email) = $1 for update", email).Scan(&uid, &confirmed)
 			switch {
 			case errors.Is(err, pgx.ErrNoRows):
 				if !s.signInCfg.Load().Signup {

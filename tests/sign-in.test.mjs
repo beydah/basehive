@@ -6,7 +6,7 @@ import net from "node:net";
 import http from "node:http";
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { admin, BASE, until, suffix } from "./helpers.mjs";
+import { admin, BASE, totp, until, suffix } from "./helpers.mjs";
 
 const REF = `sign-in-${suffix.slice(0, 4)}`,
   API = `${BASE}/p/${REF}`,
@@ -294,6 +294,97 @@ test("email change: confirmed at the new address, told to the old one", async ()
   assert.equal(fragment((await visit((await mailTo(next)).link)).to).type, "email_change");
   assert.equal((await mailTo(email, n)).subject, "Your email address was changed");
   assert.ifError((await client().auth.signInWithPassword({ email: next, password: "correct horse" })).error);
+});
+
+/** A confirmed account, as an administrator makes it, and a client that is signed in to it. */
+async function account(name) {
+  const user = { email: at(name), password: "correct horse" };
+  const made = await admin(`/projects/${REF}/users`, { method: "POST", body: user });
+  const signIn = async () => {
+    const c = client();
+    assert.ifError((await c.auth.signInWithPassword(user)).error);
+    return c;
+  };
+  return { ...user, id: made.id, signIn };
+}
+const turnOn = async (c) => {
+  const f = (await c.auth.mfa.enroll({ factorType: "totp" })).data;
+  assert.ifError((await c.auth.mfa.challengeAndVerify({ factorId: f.id, code: totp(f.totp.secret) })).error);
+  return f;
+};
+
+test("an email change that somebody else has started ends with a new password and with a second step", async () => {
+  for (const [name, protect] of [
+    ["step", (c) => turnOn(c)],
+    ["password", async (c) => assert.ifError((await c.auth.updateUser({ password: "a new password" })).error)],
+  ]) {
+    const user = await account("victim-" + name),
+      foreign = at("foreign-" + name);
+    const [owner, thief] = [await user.signIn(), await user.signIn()]; // both know the password
+    assert.ifError((await thief.auth.updateUser({ email: foreign })).error);
+    const { link } = await mailTo(foreign);
+    await protect(owner);
+    const n = mails.length;
+    await client().auth.resend({ type: "email_change", email: foreign });
+    assert.ok(fragment((await visit(link)).to).error, name);
+    assert.equal((await owner.auth.getUser()).data.user.email, user.email);
+    assert.ok(!mails.slice(n).some((m) => m.to === foreign), "and no new link comes");
+  }
+});
+
+test("a link that is opened while the second step is being turned on: one of them wins, neither fails", async () => {
+  const server = createClient(API, secret, { auth: { persistSession: false } });
+  await Promise.all(
+    Array.from({ length: 10 }, async (_, i) => {
+      const user = await account("crossing-" + i),
+        owner = await user.signIn();
+      const { data, error } = await server.auth.admin.generateLink({
+        type: "email_change_new",
+        email: user.email,
+        newEmail: at("crossed-" + i),
+      });
+      assert.ifError(error);
+      const f = (await owner.auth.mfa.enroll({ factorType: "totp" })).data;
+      const challengeId = (await owner.auth.mfa.challenge({ factorId: f.id })).data.id;
+      const [step, link] = await Promise.all([
+        owner.auth.mfa.verify({ factorId: f.id, challengeId, code: totp(f.totp.secret) }),
+        client().auth.verifyOtp({ type: "email_change", token_hash: data.properties.hashed_token }),
+      ]);
+      assert.ifError(step.error);
+      assert.ok(!link.error || link.error.code === "otp_expired", link.error?.message);
+      const now = (await server.auth.admin.getUserById(user.id)).data.user;
+      assert.equal(now.email, link.error ? user.email : at("crossed-" + i));
+    }),
+  );
+});
+
+test("a new address and a new password in one request; an administrator who changes something else", async () => {
+  const user = await account("both"),
+    next = at("both-new");
+  const c = await user.signIn();
+  assert.ifError((await c.auth.updateUser({ email: next, password: "a new password" })).error);
+  const patch = (body) => admin(`/projects/${REF}/users/${user.id}`, { method: "PATCH", body });
+  await patch({ email: user.email, app_metadata: { role: "editor" } }); // the panel always sends the address too
+  assert.equal(fragment((await visit((await mailTo(next)).link)).to).type, "email_change");
+  assert.ifError((await client().auth.signInWithPassword({ email: next, password: "a new password" })).error);
+
+  const server = createClient(API, secret, { auth: { persistSession: false } });
+  const { data } = await server.auth.admin.generateLink({ type: "recovery", email: next });
+  await patch({ email: at("both-moved") });
+  const old = await client().auth.verifyOtp({ type: "recovery", token_hash: data.properties.hashed_token });
+  assert.ok(old.error, "a link at the old address ends when the address changes");
+});
+
+test("an account with a second step is never taken for one that nobody has confirmed", async () => {
+  const user = await account("unconfirmed");
+  await turnOn(await user.signIn());
+  await admin(`/projects/${REF}/users/${user.id}`, { method: "PATCH", body: { email_confirm: false } });
+  const { data } = await client().auth.signUp({ email: user.email, password: "password of somebody else" });
+  assert.notEqual(data.user.id, user.id);
+  assert.equal(data.user.factors, undefined);
+  await viaProvider("google", { sub: "g-step", email: user.email, email_verified: true });
+  await admin(`/projects/${REF}/users/${user.id}`, { method: "PATCH", body: { email_confirm: true } });
+  await user.signIn(); // the password is still the old one
 });
 
 async function viaProvider(name, who, c = client("pkce"), { cookie = true, options = {} } = {}) {

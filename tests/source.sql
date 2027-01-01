@@ -43,5 +43,12 @@ create schema cron; create table cron.job (jobid bigint primary key, schedule te
 insert into cron.job values (1, '0 3 * * *', 'select 1', 'nightly'), (2, '*/5 * * * *', 'select 2', null);
 create schema vault; create table vault.secrets (id uuid primary key, name text); insert into vault.secrets values ('33333333-3333-4333-8333-333333333333', 'mail_key');
 create schema reports; create table reports.monthly (id int);
-create table auth.mfa_factors (id uuid primary key, user_id uuid, factor_type text, status text);
-insert into auth.mfa_factors values ('44444444-4444-4444-8444-444444444444', '11111111-1111-4111-8111-111111111111', 'totp', 'verified');
+-- Second steps: the plain secret of an authenticator app moves, an encrypted one and a phone number cannot
+create type auth.factor_type as enum ('totp', 'webauthn', 'phone'); create type auth.factor_status as enum ('unverified', 'verified');
+create table auth.mfa_factors (id uuid primary key, user_id uuid, friendly_name text, factor_type auth.factor_type, status auth.factor_status, secret text, created_at timestamptz, updated_at timestamptz);
+insert into auth.users values ('55555555-5555-4555-8555-555555555555', 'sealed@example.test', 'x', now(), null, null, '{}', '{}', null, now(), now(), null);
+insert into auth.mfa_factors values
+  ('44444444-4444-4444-8444-444444444444', '11111111-1111-4111-8111-111111111111', 'Phone', 'totp', 'verified', 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', now(), now()),
+  ('44444444-4444-4444-8444-444444444445', '11111111-1111-4111-8111-111111111111', 'Started', 'totp', 'unverified', 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', now(), now()),
+  ('44444444-4444-4444-8444-444444444446', '11111111-1111-4111-8111-111111111111', 'Call', 'phone', 'verified', null, now(), now()),
+  ('44444444-4444-4444-8444-444444444447', '55555555-5555-4555-8555-555555555555', null, 'totp', 'verified', '{"key_id":"k","alg":"aes-gcm-hkdf","data":"c2VhbGVk","nonce":"bm9uY2U="}', now(), now());

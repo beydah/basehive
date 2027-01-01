@@ -55,16 +55,25 @@ func (s *Server) codeHash(kind, email, code string) []byte {
 }
 
 // newLink creates the secret of an email: a link and a 6-digit code. An earlier one of the same kind stops working.
-func (s *Server) newLink(ctx context.Context, uid, kind, email string, f flow) (token, code string, err error) {
+// check: what must still be true at the moment of writing, for a change of the address.
+func (s *Server) newLink(ctx context.Context, uid, kind, email string, f flow, check func(context.Context, pgx.Tx) error) (token, code string, err error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {
 		return "", "", err
 	}
 	token, code = randToken(32), fmt.Sprintf("%06d", n)
-	_, err = s.db.Sys.Exec(ctx, `insert into auth.one_time_tokens(user_id, kind, token_hash, code_hash, email, challenge, challenge_method, expires_at)
+	err = pgx.BeginFunc(ctx, s.db.Sys, func(tx pgx.Tx) error {
+		if check != nil {
+			if err := check(ctx, tx); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `insert into auth.one_time_tokens(user_id, kind, token_hash, code_hash, email, challenge, challenge_method, expires_at)
 		values ($1, $2, $3, $4, $5, nullif($6, ''), nullif($7, ''), $8) on conflict (user_id, kind) do update set token_hash = excluded.token_hash, code_hash = excluded.code_hash,
 		attempts = 0, email = excluded.email, challenge = excluded.challenge, challenge_method = excluded.challenge_method, created_at = now(), expires_at = excluded.expires_at`,
-		uid, kind, hashToken(token), s.codeHash(kind, email, code), email, f.Code_challenge, f.Code_challenge_method, time.Now().Add(linkTTL))
+			uid, kind, hashToken(token), s.codeHash(kind, email, code), email, f.Code_challenge, f.Code_challenge_method, time.Now().Add(linkTTL))
+		return err
+	})
 	return token, code, err
 }
 
@@ -72,12 +81,12 @@ func (s *Server) linkURL(token, kind, redirect string) string {
 	return s.cfg.URL + "/auth/v1/verify?" + url.Values{"token": {token}, "type": {kind}, "redirect_to": {redirect}}.Encode()
 }
 
-func (s *Server) sendLink(ctx context.Context, uid, kind, email, redirect string, f flow) error {
+func (s *Server) sendLink(ctx context.Context, uid, kind, email, redirect string, f flow, check func(context.Context, pgx.Tx) error) error {
 	c := s.signInCfg.Load()
 	if !c.mail() {
 		return &authError{400, "email_provider_disabled", "This project has no email server"}
 	}
-	token, code, err := s.newLink(ctx, uid, kind, email, f)
+	token, code, err := s.newLink(ctx, uid, kind, email, f, check)
 	if err != nil {
 		return err
 	}
@@ -155,16 +164,17 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
+	known := u != nil && (u.EmailConf != nil || u.secondStep()) // whoever has a second step has used the account before
 	switch {
-	case u != nil && u.EmailConf != nil && !c.Confirm:
+	case known && !c.Confirm:
 		authErr(w, 422, "user_already_exists", "User already registered")
 		return
-	case u != nil && u.EmailConf != nil: // the answer looks like a new account so that nobody can test which addresses exist
+	case known: // the answer looks like a new account so that nobody can test which addresses exist
 		writeJSON(w, 200, &User{ID: newUUID(), Aud: "authenticated", Role: "authenticated", Email: email, AppMeta: json.RawMessage(`{"provider":"email","providers":["email"]}`), UserMeta: rawOr(in.Data, "{}"),
 			Identities: json.RawMessage("[]"), ConfirmationSent: &now, CreatedAt: now, UpdatedAt: now})
 		return
 	case u != nil: // never confirmed: the last sign-up counts
-		u, err = scanUser(s.db.Sys.QueryRow(ctx, "update auth.users set encrypted_password = $2, raw_user_meta_data = $3, email_confirmed_at = case when $4 then now() end, updated_at = now() where id = $1 and email_confirmed_at is null returning "+userCols,
+		u, err = scanUser(s.db.Sys.QueryRow(ctx, "update auth.users set encrypted_password = $2, raw_user_meta_data = $3, email_confirmed_at = case when $4 then now() end, updated_at = now() where id = $1 and email_confirmed_at is null and not "+hasStep+" returning "+userCols,
 			u.ID, hash, rawOr(in.Data, "{}"), !c.Confirm))
 	default:
 		u, err = scanUser(s.db.Sys.QueryRow(ctx, `insert into auth.users(email, encrypted_password, raw_user_meta_data, raw_app_meta_data, email_confirmed_at)
@@ -183,7 +193,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, out)
 		return
 	}
-	if err := s.sendLink(ctx, u.ID, "signup", email, redirectParam(r), in.flow); err != nil {
+	if err := s.sendLink(ctx, u.ID, "signup", email, redirectParam(r), in.flow, nil); err != nil {
 		s.authFail(w, err)
 		return
 	}
@@ -238,6 +248,7 @@ func (s *Server) mailRequest(purpose string) http.HandlerFunc {
 			return
 		}
 		kind := map[string]string{"recover": "recovery", "otp": "magiclink"}[purpose]
+		var check func(context.Context, pgx.Tx) error
 		switch {
 		case purpose == "resend" && in.Type == "signup":
 			if kind = "signup"; u != nil && u.EmailConf != nil {
@@ -249,6 +260,16 @@ func (s *Server) mailRequest(purpose string) http.HandlerFunc {
 			err = s.db.Sys.QueryRow(ctx, "select user_id::text from auth.one_time_tokens where kind = 'email_change' and email = $1 order by created_at desc limit 1", email).Scan(&uid)
 			if u = nil; err == nil {
 				u = &User{ID: uid}
+				check = func(ctx context.Context, tx pgx.Tx) error { // only renews: what a new password or a second step has ended stays ended
+					if err := lockUser(ctx, tx, uid); err != nil {
+						return err
+					}
+					err := tx.QueryRow(ctx, "select user_id::text from auth.one_time_tokens where user_id = $1 and kind = 'email_change' and email = $2", uid, email).Scan(&uid)
+					if errors.Is(err, pgx.ErrNoRows) {
+						return errLink
+					}
+					return err
+				}
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				s.authFail(w, err)
 				return
@@ -264,7 +285,7 @@ func (s *Server) mailRequest(purpose string) http.HandlerFunc {
 			}
 		}
 		if u != nil && (u.BannedUntil == nil || u.BannedUntil.Before(time.Now())) {
-			if err := s.sendLink(ctx, u.ID, kind, email, redirectParam(r), in.flow); err != nil {
+			if err := s.sendLink(ctx, u.ID, kind, email, redirectParam(r), in.flow, check); err != nil && err != errLink {
 				s.authFail(w, err)
 				return
 			}
@@ -296,7 +317,18 @@ func (s *Server) useLink(ctx context.Context, kinds []string, token, email, code
 		if token == "" {
 			q, args = "email = $2 order by created_at desc limit 1", []any{kinds, email}
 		}
-		err := tx.QueryRow(ctx, "select user_id::text, kind, email, coalesce(challenge, ''), coalesce(challenge_method, ''), code_hash, attempts, expires_at from auth.one_time_tokens where kind = any($1) and "+q+" for update", args...).
+		// The user first, as everywhere: a new password or a second step may be ending this link right now
+		err := tx.QueryRow(ctx, "select user_id::text from auth.one_time_tokens where kind = any($1) and "+q, args...).Scan(&uid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fail
+		}
+		if err == nil {
+			err = lockUser(ctx, tx, uid)
+		}
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, "select user_id::text, kind, email, coalesce(challenge, ''), coalesce(challenge_method, ''), code_hash, attempts, expires_at from auth.one_time_tokens where kind = any($1) and "+q+" for update", args...).
 			Scan(&uid, &kind, &addr, &challenge, &method, &hash, &attempts, &expires)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fail
@@ -311,7 +343,7 @@ func (s *Server) useLink(ctx context.Context, kinds []string, token, email, code
 			// counted outside this transaction, which is about to be rolled back
 			return errWrongCode{uid, kind}
 		}
-		if _, err := tx.Exec(ctx, "delete from auth.one_time_tokens where user_id = $1 and (kind = $2 or $2 <> 'email_change' and kind <> 'email_change')", uid, kind); err != nil {
+		if _, err := tx.Exec(ctx, "delete from auth.one_time_tokens where user_id = $1 and (kind <> 'email_change' or $2 = 'email_change')", uid, kind); err != nil {
 			return err
 		}
 		oldEmail := ""
@@ -322,7 +354,7 @@ func (s *Server) useLink(ctx context.Context, kinds []string, token, email, code
 		}
 		// A password set before the address was confirmed may belong to somebody else: only the sign-up link itself confirms it
 		u, err := scanUser(tx.QueryRow(ctx, `update auth.users set email = case when $2 = 'email_change' then $3 else email end,
-			encrypted_password = case when email_confirmed_at is null and $2 not in ('signup', 'email_change') then null else encrypted_password end,
+			encrypted_password = case when email_confirmed_at is null and $2 not in ('signup', 'email_change') and not `+hasStep+` then null else encrypted_password end,
 			email_confirmed_at = coalesce(email_confirmed_at, now()), updated_at = now() where id = $1 returning `+userCols, uid, kind, addr))
 		if err != nil {
 			return err
@@ -369,7 +401,7 @@ func (s *Server) openSession(ctx context.Context, r *http.Request, u *User, meth
 		if err := tx.QueryRow(ctx, "update auth.users set last_sign_in_at = now() where id = $1 returning last_sign_in_at", u.ID).Scan(&u.LastSignIn); err != nil {
 			return err
 		}
-		out, err = s.session(ctx, tx, u, sid, method, nil)
+		out, err = s.session(ctx, tx, u, sid, nil)
 		return err
 	})
 	return out, err
@@ -559,7 +591,7 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, code, veri
 }
 
 // changeEmail sends a link to the new address; the address changes when it is used.
-func (s *Server) changeEmail(ctx context.Context, r *http.Request, uid, want string, f flow) (string, error) {
+func (s *Server) changeEmail(ctx context.Context, r *http.Request, by *Claims, want string, f flow) (string, error) {
 	email, ae := cleanEmail(want)
 	if ae == nil {
 		ae = f.check()
@@ -579,7 +611,7 @@ func (s *Server) changeEmail(ctx context.Context, r *http.Request, uid, want str
 		}
 		return "", err
 	}
-	return email, s.sendLink(ctx, uid, "email_change", email, redirectParam(r), f)
+	return email, s.sendLink(ctx, by.Sub, "email_change", email, redirectParam(r), f, func(ctx context.Context, tx pgx.Tx) error { return s.mayChange(ctx, tx, by) })
 }
 
 // invite opens an account and sends the invitation; for the secret key and the panel.
@@ -603,7 +635,7 @@ func (s *Server) invite(ctx context.Context, email, redirect string, data json.R
 			return nil, err
 		}
 	}
-	return u, s.sendLink(ctx, u.ID, "invite", e, redirect, flow{})
+	return u, s.sendLink(ctx, u.ID, "invite", e, redirect, flow{}, nil)
 }
 
 // generateLink returns the link instead of sending it: for apps that send their own emails.
@@ -647,7 +679,7 @@ func (s *Server) generateLink(w http.ResponseWriter, r *http.Request) {
 	}
 	var token, code string
 	if err == nil {
-		token, code, err = s.newLink(ctx, u.ID, kind, email, flow{})
+		token, code, err = s.newLink(ctx, u.ID, kind, email, flow{}, nil)
 	}
 	s.audit(ctx, "secret key", "user.link", in.Type, nil, err)
 	if err != nil {

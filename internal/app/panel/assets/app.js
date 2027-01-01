@@ -117,6 +117,7 @@ export async function users(c) {
             metaInput,
             msg("user_metadata. Users can change it themselves, so do not use it for permissions."),
           ),
+          u && secondSteps(u),
           u && blockBox,
           u &&
             h(
@@ -157,6 +158,52 @@ export async function users(c) {
       toast(u ? msg("Saved") : msg("User added"));
       await loadUsers();
     }
+  }
+  /** The authenticator apps of a user. Nobody can add one here, but an administrator helps when a phone is lost. */
+  function secondSteps(u) {
+    const apps = (u.factors ?? []).filter((f) => f.status === "verified");
+    if (!apps.length) return null;
+    const rows = h("div.stack.tight");
+    const draw = () =>
+      rows.replaceChildren(
+        ...(apps.length
+          ? apps.map((f) =>
+              h(
+                "div.row",
+                {},
+                h(
+                  "div",
+                  {},
+                  f.friendly_name || msg("Authenticator app"),
+                  h("span.hint", {}, msg("since {0}", formatDate(f.created_at))),
+                ),
+                button(
+                  msg("Remove"),
+                  async () => {
+                    if (
+                      !(await confirmDialog(
+                        msg("Remove the second step?"),
+                        msg(
+                          "This authenticator app stops working and all sessions of this user end. Without another one the password alone is enough to sign in. Make sure that it is really the user who asks for it.",
+                        ),
+                        { primary: msg("Remove") },
+                      ))
+                    )
+                      return;
+                    await api(`/users/${u.id}/factors/${f.id}`, { method: "DELETE" });
+                    apps.splice(apps.indexOf(f), 1);
+                    draw();
+                    toast(msg("Second step removed"));
+                    await loadUsers();
+                  },
+                  "small danger push",
+                ),
+              ),
+            )
+          : [h("span.mute", {}, msg("None"))]),
+      );
+    draw();
+    return field(msg("Second step at sign-in"), rows);
   }
   async function inviteUser() {
     // the settings are only visible to owners; for the others the server says it if there is no email server
@@ -251,6 +298,7 @@ export async function users(c) {
                       h("div", {}, u.email || h("span.mute", {}, msg("no email")), h("span.hint.mono", {}, u.id)),
                       isBlocked(u) && badge(msg("blocked"), "bad"),
                       !u.email_confirmed_at && badge(msg("unconfirmed"), "warn"),
+                      u.factors?.some((f) => f.status === "verified") && badge(msg("two steps"), "good"),
                     ),
                   ),
                   h("td", {}, u.app_metadata?.role ? badge(u.app_metadata.role, "info") : "–"),

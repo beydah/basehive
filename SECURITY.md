@@ -29,7 +29,8 @@ BaseHive is a beta. Its security has been tested by its author and by automated 
 
 **Panel and management API**
 
-- Two-step sign-in with an authenticator app and recovery codes. After 5 wrong attempts from one address there is a pause of 15 minutes. Sessions end after 12 hours, and at once when the password changes.
+- The people who use your app can add an authenticator app too. Its secret is encrypted, a code works once, and after 5 wrong codes in a row it is blocked for 15 minutes or longer, whatever address they come from. Your row policies decide [what needs the second step](docs/sign-in.md#second-step-with-an-authenticator-app).
+- Two-step sign-in to the panel with an authenticator app and recovery codes. After 5 wrong attempts from one address there is a pause of 15 minutes. Sessions end after 12 hours, and at once when the password changes.
 - Team members get a role per project. Agent keys get single permissions, can be limited to one project and to an expiry date, and can never manage the server or the team, or delete a project for good.
 - Access can be limited to IP addresses, or to the inside of the server, separately for the panel and the app API.
 - A strict content security policy; the panel loads nothing from other servers.

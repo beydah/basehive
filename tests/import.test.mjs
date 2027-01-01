@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
-import { admin, BASE, suffix } from "./helpers.mjs";
+import { admin, BASE, suffix, totp } from "./helpers.mjs";
 
 // Importing a Supabase project from the panel. Source: a separate Postgres loaded with source.sql; skipped without it.
 const source = process.env.BASEHIVE_SOURCE,
@@ -34,7 +34,7 @@ test("a Supabase project is imported as a new project", { skip: !source }, async
     ["policies for files", "Own pictures"],
     ["secrets in the Vault", "mail_key"],
     ["other schemas", "reports"],
-    ["second step", "1 "],
+    ["second step at sign-in of 1 users", "encrypted"],
   ])
     assert.ok(
       warnings.some((x) => x.includes(what) && x.includes(name)),
@@ -65,6 +65,17 @@ test("a Supabase project is imported as a new project", { skip: !source }, async
     [data.user.id, data.user.app_metadata.role, data.user.user_metadata.name],
     ["11111111-1111-4111-8111-111111111111", "admin", "José Moved"],
   );
+  // The authenticator app keeps working
+  assert.equal((await c.auth.mfa.getAuthenticatorAssuranceLevel()).data.nextLevel, "aal2");
+  assert.deepEqual(
+    data.user.factors.map((f) => [f.friendly_name, f.status]),
+    [["Phone", "verified"]],
+  );
+  const step = await c.auth.mfa.challengeAndVerify({
+    factorId: data.user.factors[0].id,
+    code: totp("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"),
+  });
+  assert.equal(step.error, null, step.error?.message);
   assert.equal(
     (await c.from("tasks").select("*", { count: "exact", head: true })).count,
     500,
@@ -87,7 +98,7 @@ test("a Supabase project is imported as a new project", { skip: !source }, async
   assert.ok(Number(s.results[0].rows[0][0]) > 500, "the identity counter goes on where it was");
   assert.deepEqual(
     s.results.slice(1).map((x) => x.rows),
-    [[["images", "t"]], [["2"]]],
+    [[["images", "t"]], [["3"]]],
   );
 });
 

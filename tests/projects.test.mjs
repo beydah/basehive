@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { admin, BASE, sleep, suffix, until } from "./helpers.mjs";
+import { admin, BASE, sleep, suffix, totp, until } from "./helpers.mjs";
 
 // Are projects isolated from each other, is the life cycle (create, clone, pause, open from backup, swap, trash, permanent delete) right
 const A = `pa-${suffix}`,
@@ -25,6 +25,28 @@ const remove = async (ref) => {
 const connect = (ref, key, o = {}) =>
   createClient(`${BASE}/p/${ref}`, key, { auth: { persistSession: false, autoRefreshToken: false }, ...o });
 const newKey = async (ref, kind, x = {}) => (await post(ref, "/keys", { name: `t-${suffix}`, kind, ...x })).key;
+
+/** A user with an authenticator app in one project; the answer checks that the app works in another one. */
+async function withStep(ref) {
+  const user = { email: `step-${suffix}@example.test`, password: randomBytes(12).toString("hex") };
+  await post(ref, "/users", user);
+  const signIn = async (at) => {
+    const { auth } = connect(at, await newKey(at, "publishable"));
+    const { data, error } = await auth.signInWithPassword(user);
+    assert.equal(error, null, error?.message);
+    return { auth, factor: data.user.factors?.[0]?.id };
+  };
+  const { auth } = await signIn(ref);
+  const { id, totp: app } = (await auth.mfa.enroll({ factorType: "totp" })).data;
+  const first = await auth.mfa.challengeAndVerify({ factorId: id, code: totp(app.secret, -1) });
+  assert.equal(first.error, null, first.error?.message);
+  return async (at) => {
+    const there = await signIn(at);
+    assert.equal(there.factor, id);
+    const { error } = await there.auth.mfa.challengeAndVerify({ factorId: id, code: totp(app.secret, 1) });
+    assert.equal(error, null, error?.message);
+  };
+}
 
 let ka, kb;
 before(async () => {
@@ -160,7 +182,9 @@ test("clone: data comes, keys and sessions do not; jobs and webhooks are off; di
   await post(A, "/cron", { name: "daily", schedule: "0 3 * * *", command: "select 1" });
   await post(A, "/migrations", { name: "001_base", sql: "create table base (id int primary key)" });
   const K = `pk-${suffix}`;
+  const step = await withStep(A);
   await create("Copy " + suffix, K, { kind: "clone", project: A });
+  await step(K);
   assert.deepEqual((await sql(K, "select body from notes where id = 1"))[0].rows, [[`${A} data`]]);
   assert.equal(
     (await connect(K, ka).from("notes").select()).status,
@@ -267,6 +291,7 @@ test("a new project is opened from a backup and swapped onto the main address", 
   assert.deepEqual(await rights(B), allowed);
   const own = await triggers(B);
   assert.equal(own.length, 3, own.join());
+  const step = await withStep(B);
   const y = await post(B, "/backups");
   const before = (await p(B, "/schema")).tables.find((x) => x.name === "notes");
   await admin(`/projects/${B}/ai`, { method: "PUT", body: { provider: "", app_memory: true } });
@@ -275,6 +300,7 @@ test("a new project is opened from a backup and swapped onto the main address", 
   await create("Restored " + suffix, G, { kind: "backup", project: B, backup: y.id });
   const after = (await p(G, "/schema")).tables.find((x) => x.name === "notes");
   for (const k of ["columns", "pk", "policies", "rls"]) assert.deepEqual(after[k], before[k], k);
+  await step(G);
   assert.deepEqual(await triggers(G), own, "realtime, webhooks and vectors go on");
   assert.deepEqual(await rights(G), allowed, "the rights on functions are the same");
   await sql(G, "drop function usual_f(); create function usual_f() returns int language sql as 'select 1'");

@@ -100,6 +100,50 @@ New people can only get in this way while sign-up is on. Existing users are foun
 
 If you use the address swap or move to another domain, the callback address changes only when the project address or `BASEHIVE_URL` changes; update it at Google and GitHub then.
 
+## Second step with an authenticator app
+
+People can protect their account with a 6-digit code from an app such as Google Authenticator, 1Password or Aegis. There is nothing to turn on in the panel; your app shows the two screens below.
+
+Turning it on, for somebody who is signed in:
+
+```js
+const { data: factor } = await db.auth.mfa.enroll({ factorType: "totp", friendlyName: "Phone", issuer: "My shop" });
+image.src = factor.totp.qr_code; // or show factor.totp.secret to type it in
+
+// the person scans the picture and types the first code
+const { error } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+```
+
+From then on, ask for the code after every sign-in:
+
+```js
+const { data: level } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+if (level.currentLevel === "aal1" && level.nextLevel === "aal2") {
+  const { data: factors } = await db.auth.mfa.listFactors();
+  await db.auth.mfa.challengeAndVerify({ factorId: factors.totp[0].id, code });
+}
+```
+
+**A screen alone protects no data.** Before the code is entered the person already has a session, only at the level `aal1`. Let the database check the level, with a restrictive policy on every table that matters:
+
+```sql
+create policy "second step for those who have one" on public.orders as restrictive to authenticated using (
+  array[(select auth.jwt() ->> 'aal')] <@ (
+    select case when count(id) > 0 then array['aal2'] else array['aal1', 'aal2'] end
+    from auth.mfa_factors where user_id = (select auth.uid()) and status = 'verified'));
+```
+
+To demand a second step from everybody, use `((select auth.jwt() ->> 'aal') = 'aal2')` instead. Files, realtime and your own server need the same check; on the server, read `aal` from `db.auth.getClaims()`.
+
+Good to know:
+
+- Whoever has a second step needs it to change the password or the email address and to add or remove an authenticator app. A link from the mailbox is not enough.
+- When the first authenticator app is turned on, the other sessions of that person end.
+- A code works once. After five wrong codes in a row the app is blocked for 15 minutes, and longer each time it happens again.
+- There are no recovery codes. Suggest a second authenticator app. If the phone is lost, open the person under **Users** in the panel and remove it there, or call `admin.auth.admin.mfa.deleteFactor({ userId, id })`. Make sure first that it is really that person: this ends all their sessions, and without another app the password is enough afterwards.
+- Somebody who keeps entering wrong codes knows the password already. Set a new password for that person in the panel; a link for a forgotten password cannot do it while the second step is on.
+- The secrets are encrypted with `BASEHIVE_SECRET`. If you open a backup on a server with another secret, people have to set up their app again after you have removed the old one.
+
 ## Return addresses
 
 After a sign-in the browser goes to the address your app asked for (`emailRedirectTo` or `redirectTo`), if it is allowed. Otherwise it goes to the site address. Allowed are
@@ -160,7 +204,8 @@ The types are `signup`, `invite`, `magiclink`, `recovery` and `email_change_new`
 | Emails of one project | 500 per hour |
 | Failed sign-ins for one email address | 8 in 5 minutes from one IP address, 40 in 15 minutes in total |
 | Failed sign-ins from one IP address | 120 in 5 minutes |
+| Wrong codes of an authenticator app | 5 in a row |
 
 Access tokens are valid for one hour; the client renews them by itself.
 
-Not supported: SMS, anonymous users, SAML, other providers, and a second step for app users.
+Not supported: SMS, anonymous users, SAML, other providers, passkeys, and recovery codes for app users.

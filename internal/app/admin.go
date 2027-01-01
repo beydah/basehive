@@ -242,6 +242,12 @@ func (s *Server) adminRoutes() http.Handler {
 		return map[string]bool{"ok": err == nil}, err
 	})
 
+	h("DELETE /users/{id}/factors/{factor}", "users", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
+		err := s.removeFactor(ctx, r.PathValue("id"), r.PathValue("factor"))
+		s.audit(ctx, p.Name, "user.factor_remove", r.PathValue("id"), nil, err)
+		return map[string]bool{"ok": err == nil}, err
+	})
+
 	// API keys
 	s.keyRoutes(h)
 
@@ -423,9 +429,12 @@ func (s *Server) impersonate(ctx context.Context, as string) (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
-	now := time.Now()
+	now, aal := time.Now(), "aal1"
+	if u.secondStep() { // what the person sees after signing in completely
+		aal = "aal2"
+	}
 	c, _ := json.Marshal(Claims{Iss: s.signer.iss, Sub: u.ID, Aud: "authenticated", Exp: now.Add(time.Minute).Unix(), Iat: now.Unix(), Email: u.Email, Phone: u.Phone,
-		AppMeta: rawOr(u.AppMeta, "{}"), UserMeta: rawOr(u.UserMeta, "{}"), Role: "authenticated", AAL: "aal1", AMR: []amr{}, SessionID: "00000000-0000-4000-8000-000000000000"})
+		AppMeta: rawOr(u.AppMeta, "{}"), UserMeta: rawOr(u.UserMeta, "{}"), Role: "authenticated", AAL: aal, AMR: []amr{}, SessionID: "00000000-0000-4000-8000-000000000000"})
 	return Identity{Role: "authenticated", Claims: string(c), Sub: u.ID}, nil
 }
 

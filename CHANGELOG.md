@@ -4,6 +4,27 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+A second step at sign-in for the people who use your app.
+
+### Added
+
+- **Authenticator apps:** `auth.mfa` of the Supabase client works: `enroll` with a QR code, `challenge`, `verify`, `unenroll`, `listFactors` and `getAuthenticatorAssuranceLevel`. The token carries `aal` and `amr`, so that row policies can ask for the second step. [How to use it](docs/sign-in.md#second-step-with-an-authenticator-app).
+- Administrators see who has a second step and remove it when a phone is lost, in the panel under **Users** or with `auth.admin.mfa`.
+- A move from Supabase brings authenticator apps along, unless Supabase encrypted their secrets.
+
+### Changed
+
+- Whoever has a second step needs it to change the password or the email address, also after opening a link for a forgotten password.
+- `amr` in the token says when somebody signed in, no longer when the token was renewed.
+- What an agent or the panel does "as" a user with a second step shows what that person sees after both steps.
+
+### Fixed
+
+- **Security:** a change of the email address that was asked for before a new password was set could still be completed afterwards. Somebody who had known the old password could take the account over that way. A new password now ends it, and so does turning on a second step.
+- A new password and the end of the other sessions happen together, and links at an old address end when an administrator changes it.
+
 ## [0.3.2] - 2027-01-01
 
 For everybody who moves from Supabase or opens projects from a backup.
@@ -106,6 +127,10 @@ First public version. It is a beta and has had no independent security audit; se
 - **Access settings** for the panel and the app API: anywhere, allowed IP addresses, inside the server, Cloudflare tunnel.
 - **Installation** with one script or one compose file, with optional automatic HTTPS. Images for x86 and ARM.
 
-[Unreleased]: https://github.com/beydah/basehive/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/beydah/basehive/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/beydah/basehive/compare/v0.3.2...v0.4.0
+[0.3.2]: https://github.com/beydah/basehive/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/beydah/basehive/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/beydah/basehive/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/beydah/basehive/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/beydah/basehive/releases/tag/v0.1.0

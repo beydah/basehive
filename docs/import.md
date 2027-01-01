@@ -35,7 +35,7 @@ The answer comes after 60 seconds at the latest and contains a job. If it is not
 
 ## What is moved
 
-- Users with their ids, passwords, metadata and blocks. Users that were deleted at the source arrive blocked and without an email address, because rows may refer to them.
+- Users with their ids, passwords, metadata, blocks and authenticator apps (the second step at sign-in), if Supabase stored their secrets unencrypted. Users that were deleted at the source arrive blocked and without an email address, because rows may refer to them.
 - Everything in the schema `public`: tables, rows, views, functions, triggers, types, indexes, row policies, and who may read which column or call which function.
 - Extensions that BaseHive has.
 - The list of tables with realtime turned on.
@@ -43,7 +43,7 @@ The answer comes after 60 seconds at the latest and contains a job. If it is not
 
 ## What is not moved
 
-The steps on the screen name the triggers, jobs, file policies, Vault secrets and other schemas that they found at the source.
+The steps on the screen name the triggers, jobs, file policies, Vault secrets, other schemas and second steps that they found at the source.
 
 | Not moved | What to do |
 | --- | --- |
@@ -51,7 +51,7 @@ The steps on the screen name the triggers, jobs, file policies, Vault secrets an
 | Policies on `storage.objects` | write them again in the new project |
 | Links to Google and GitHub accounts | nothing: at the next sign-in the account is found by its verified email address |
 | Open sessions | people sign in once more |
-| Second step at sign-in (MFA) of the users of your app | BaseHive has none for them yet, so their password alone is enough here |
+| Second steps at sign-in (MFA) with a phone number or a passkey, and authenticator apps with an encrypted secret | The password alone is enough for these people until they set up an authenticator app. The steps on the screen say how many there are |
 | Write access for visitors who are not signed in | they can only read here; if your app needs more, such as a contact form, run `grant insert on <table> to anon` next to its policy |
 | API keys | create new ones |
 | Triggers on `auth.users` | not possible in BaseHive; let the code that creates the user add the profile row |

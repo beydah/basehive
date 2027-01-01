@@ -208,6 +208,8 @@ func (s *Server) housekeeping(ctx context.Context) {
 				"delete from auth.refresh_tokens t where used_at < now() - interval '1 day' and exists (select 1 from auth.refresh_tokens c where c.parent_id = t.id and c.used_at is not null)",
 				"delete from auth.one_time_tokens where expires_at < now() - interval '1 day'",
 				"delete from auth.flow_codes where expires_at < now()",
+				"delete from auth.mfa_challenges where expires_at < now() - interval '1 hour'",
+				"delete from auth.mfa_factors where status = 'unverified' and created_at < now() - interval '1 day'",
 				"delete from basehive.webhook_log where at < now() - interval '14 days'",
 				"delete from basehive.memories where expires_at < now() - interval '1 day'",
 				"delete from basehive.ai_usage where day < current_date - 400",

@@ -80,6 +80,7 @@ All paths below start with `/admin/v1/projects/<project>`.
 | `GET /export/{table}?format=csv` | read | Downloads a table: `csv`, `excel`, `json` |
 | `GET, POST /users`, `PATCH, DELETE /users/{id}` | users | `{"email", "password", "user_metadata", "app_metadata", "ban_duration": "24h" or "none"}` |
 | `POST /users/{id}/signout` | users | Closes all sessions of the user |
+| `DELETE /users/{id}/factors/{factor}` | users | Removes an authenticator app (`factors` of the user) and closes all sessions |
 | `GET, PUT /sign-in` | settings | Sign-up, confirmation, sign-in links, Google, GitHub, email server, return addresses |
 | `GET, POST /keys`, `DELETE /keys/{id}` | keys | `{"name", "kind": "publishable, secret or agent", "scopes": [], "expires_in_days": 90}`. A key is shown once; nobody can grant a permission they do not have |
 | `GET, POST /cron`, `PATCH, DELETE /cron/{id}`, `POST /cron/{id}/run` | read / schema | `{"name", "schedule": "0 3 * * *", "command": "SQL", "timezone": "Europe/Berlin"}` |
@@ -106,6 +107,7 @@ Every request carries `X-Basehive-Signature: t=<seconds>,v1=<hex>`. `v1` is the 
 
 - In policies use `(select auth.uid())` instead of `auth.uid()`, and index the column.
 - Keep the role of a user inside your app in `app_metadata`; users can change `user_metadata` themselves, so never use it for permissions.
+- People with an authenticator app have a session at `aal1` before they enter the code: where that matters, check `(select auth.jwt() ->> 'aal') = 'aal2'` in a restrictive policy.
 - Add `set search_path = ''` to `security definer` functions and do not let `anon` execute them.
 - Create views `with (security_invoker = true)`.
 - Never write the secret key into code, logs or the browser.
@@ -114,4 +116,4 @@ Every request carries `X-Basehive-Signature: t=<seconds>,v1=<hex>`. `v1` is the 
 
 ## Differences from Supabase
 
-Not supported: SMS sign-in, anonymous users, multi-factor sign-in for app users, your own edge functions, GraphQL, image transformations, `private: true` channels. Triggers on `auth.users` are not possible (they would run with system rights); let the code that creates the user add the profile row too. Visitors who are not signed in (`anon`) can only read tables: writing needs a policy and `grant insert on <table> to anon`, calling a function `grant execute on function <name> to anon`; they cannot send broadcasts or presence. Delete events carry only the primary key and go to every subscriber of the table, as in Supabase. Only the `public` schema is open to the API, and `pgmq_public` for queues (`db.schema("pgmq_public").rpc("send", ...)`). A request to the data API returns at most 1000 rows unless the server or the project sets another limit, `POST /sql` always at most 1000. Casts with your own function (`create cast ... with function`) are refused. `cron.schedule` also works from SQL; without a time zone it means UTC.
+Not supported: SMS sign-in, anonymous users, passkeys and recovery codes for app users (`auth.mfa` works with authenticator apps), your own edge functions, GraphQL, image transformations, `private: true` channels. Triggers on `auth.users` are not possible (they would run with system rights); let the code that creates the user add the profile row too. Visitors who are not signed in (`anon`) can only read tables: writing needs a policy and `grant insert on <table> to anon`, calling a function `grant execute on function <name> to anon`; they cannot send broadcasts or presence. Delete events carry only the primary key and go to every subscriber of the table, as in Supabase. Only the `public` schema is open to the API, and `pgmq_public` for queues (`db.schema("pgmq_public").rpc("send", ...)`). A request to the data API returns at most 1000 rows unless the server or the project sets another limit, `POST /sql` always at most 1000. Casts with your own function (`create cast ... with function`) are refused. `cron.schedule` also works from SQL; without a time zone it means UTC.

@@ -34,6 +34,7 @@ export const SCOPES = [
   ["users", msg("Users"), msg("add and remove app users")],
   ["keys", msg("Keys"), msg("create and revoke API keys")],
   ["storage", msg("Files"), msg("buckets and files")],
+  ["memory", msg("Memory"), msg("remember, recall and forget for the owner of the key")],
   ["backup", msg("Backup"), msg("create and download")],
   ["settings", msg("Project settings"), msg("limits, pause, delete")],
 ];
@@ -64,7 +65,7 @@ const PRESETS = [
   ["build", msg("Builds apps"), ["read", "data", "schema"]],
   ["full", msg("Full access"), SCOPES.map((x) => x[0])],
 ];
-/** Dialog that creates a key; global: an agent key for the whole server. */
+/** Dialog that creates a key; global: an agent key for the whole server. Without the permission "keys" only agent keys exist. */
 export async function createKeyDialog(c, initialKind = "publishable", serverWide) {
   const name = textInput({
       placeholder: initialKind === "agent" ? msg("Claude Code, laptop") : msg("booking app"),
@@ -82,10 +83,12 @@ export async function createKeyDialog(c, initialKind = "publishable", serverWide
     ),
     allowed = serverWide ? null : c.p.scopes,
     scopes = [...SCOPES, ...(serverWide ? GLOBAL_SCOPES : [])].filter((y) => serverWide || allowed.includes(y[0])),
-    boxes = scopes.map(([v, a, i]) => Object.assign(checkbox(a, PRESETS[1][2].includes(v), i), { v })),
+    presets = PRESETS.filter(([v, , s]) => serverWide || v === "full" || s.every((x) => allowed.includes(x))),
+    start = presets.find((x) => x[0] === "build") ?? presets.at(-1),
+    boxes = scopes.map(([v, a, i]) => Object.assign(checkbox(a, start[2].includes(v), i), { v })),
     preset = segmented(
-      PRESETS.map((x) => [x[0], x[1]]),
-      "build",
+      presets.map((x) => [x[0], x[1]]),
+      start[0],
       (v) => {
         const s = PRESETS.find((x) => x[0] === v)[2];
         for (const k of boxes) k.input.checked = s.includes(k.v);
@@ -126,7 +129,7 @@ export async function createKeyDialog(c, initialKind = "publishable", serverWide
     !(await dialog(
       initialKind === "agent" ? msg("Create agent key") : msg("Create key"),
       [
-        !serverWide && field(msg("Type"), kind),
+        !serverWide && c.can("keys") && field(msg("Type"), kind),
         hint,
         field(msg("Name"), name, msg("Say where you will use it so you recognise it when revoking.")),
         project && field(msg("In which project"), project),
@@ -302,6 +305,51 @@ Service Role Secret:  bh_secret_...`,
       ),
       output,
     ),
+    h(
+      "section.stack.tight",
+      {},
+      h("h2", {}, msg("Search and memory")),
+      h(
+        "p.mute",
+        {},
+        msg("Ready-made functions, no server code needed. Remember and recall belong to the person who is signed in."),
+        " ",
+        h("a", { href: c.on + "/settings/ai" }, msg("Turn memory on for users")),
+      ),
+      codeBlock(`// find the right parts of your documents
+const { data } = await db.functions.invoke("search", { body: { query: "How do refunds work?", limit: 5 } });
+
+// keep something about the person, and ask for it later
+await db.functions.invoke("remember", { body: { content: "Prefers short answers", kind: "preference" } });
+const { data: known } = await db.functions.invoke("recall", { body: { query: "How should I answer?" } });`),
+    ),
+    h(
+      "section.stack.tight",
+      {},
+      h("h2", {}, msg("For other tools")),
+      h("p.mute", {}, msg("Both addresses need a publishable key. Secret keys are refused there.")),
+      h(
+        "div.settings-card",
+        {},
+        h(
+          "div.setting-row.one",
+          {},
+          h("div", {}, h("h3", {}, "OpenAPI"), h("p", {}, msg("For Dify, n8n, Postman and code generators."))),
+          codeBlock(`${url}/rest/v1/?apikey=bh_publishable_...`),
+        ),
+        h(
+          "div.setting-row.one",
+          {},
+          h(
+            "div",
+            {},
+            h("h3", {}, "llms.txt"),
+            h("p", {}, msg("A short description of this project for AI tools. Give them this link.")),
+          ),
+          codeBlock(`${url}/llms.txt?apikey=bh_publishable_...`),
+        ),
+      ),
+    ),
   ];
 }
 async function agent(c) {
@@ -339,19 +387,19 @@ async function agent(c) {
     },
     render = (v) => output.replaceChildren(...TOOLS[v][1].map((x) => codeBlock(x, v === "json" ? "" : "text")));
   render("claude");
-  const agentKeys = c.can("keys") ? (await c.api("/keys")).agents.filter((x) => !x.revoked_at) : null;
+  // everybody may connect agents of their own; the page with all keys needs a permission
+  const agentKeys = (await c.api("/keys")).agents.filter((x) => !x.revoked_at);
   return [
     pageHeader(
       msg("Agents and MCP"),
       msg("A tool such as Claude can connect to this project and set up tables, policies and jobs on its own."),
-      agentKeys &&
-        button(
-          ["robot", msg("Create agent key")],
-          async () => {
-            if (await createKeyDialog(c, "agent")) c.reload();
-          },
-          "primary",
-        ),
+      button(
+        ["robot", msg("Create agent key")],
+        async () => {
+          if (await createKeyDialog(c, "agent")) c.reload();
+        },
+        "primary",
+      ),
     ),
     h(
       "div.settings-card",
@@ -368,13 +416,11 @@ async function agent(c) {
         h(
           "div.setting-value",
           {},
-          agentKeys
-            ? h(
-                "span.mute",
-                {},
-                agentKeys.length ? msg("{0} active agent {0|key|keys}", agentKeys.length) : msg("No agent keys yet"),
-              )
-            : h("span.mute", {}, msg("Ask the project owner for a key.")),
+          h(
+            "span.mute",
+            {},
+            agentKeys.length ? msg("{0} active agent {0|key|keys}", agentKeys.length) : msg("No agent keys yet"),
+          ),
         ),
       ),
       h(
@@ -415,6 +461,14 @@ async function agent(c) {
         ),
       ),
     ),
+    !c.can("keys") &&
+      agentKeys.length > 0 &&
+      h(
+        "section.stack.tight",
+        {},
+        h("h2", {}, msg("Your agent keys")),
+        keyTable(agentKeys, (k) => c.api(`/keys/${k.id}`, { method: "DELETE" }), c.reload),
+      ),
     h(
       "section.stack.tight",
       {},

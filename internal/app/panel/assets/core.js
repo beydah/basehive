@@ -854,6 +854,20 @@ export const pageHeader = (b, description, ...extra) =>
     h("div", {}, h("h1", {}, b), description && h("p", {}, description)),
     h("div.row", {}, extra),
   );
+/** Links between the parts of one page: [key, name, address, count?] */
+export const tabs = (list, current) =>
+  h(
+    "nav.tabs",
+    {},
+    list.map(([key, name, href, n]) =>
+      h(
+        "a",
+        { href, "aria-current": key === current ? "page" : null },
+        name,
+        n !== undefined && h("span.mute", {}, ` ${n}`),
+      ),
+    ),
+  );
 export const table = (headers, rows, cls = "") =>
   h(
     "div.card.filled",
@@ -892,6 +906,58 @@ export function countUp(value, format = formatNumber) {
     };
   requestAnimationFrame(step);
   return e;
+}
+/** Gives a function that runs job some seconds later, unless the page was left. Pages that show progress reload with it. */
+export function later(ctx, seconds, job) {
+  let timer;
+  const start = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!ctx.isCurrent()) return;
+      if (document.hidden) start();
+      else job().catch(start);
+    }, seconds * 1000);
+  };
+  ctx.cleanup(() => clearTimeout(timer));
+  return start;
+}
+/** Thin bars, one per day, the last one is today. values: day (2027-01-31) -> number; text(n) names a number. */
+export function dayChart(values, days, text) {
+  const all = Array.from({ length: days }, (_, i) => {
+      const t = new Date();
+      t.setUTCDate(t.getUTCDate() - (days - 1 - i));
+      const day = t.toISOString().slice(0, 10);
+      return [day, Number(values[day] ?? 0)];
+    }),
+    max = Math.max(...all.map((x) => x[1]), 1),
+    sum = all.reduce((a, x) => a + x[1], 0),
+    shortDay = (x) => new Date(x + "T12:00:00").toLocaleDateString(locale, { day: "numeric", month: "short" }),
+    tip = h("div.tooltip", { hidden: true }),
+    show = (e, [day, n]) => {
+      tip.replaceChildren(h("b", {}, text(n)), h("div.mute", {}, shortDay(day)));
+      tip.hidden = false;
+      const x = e.currentTarget.offsetLeft + e.currentTarget.offsetWidth / 2 - tip.offsetWidth / 2;
+      tip.style.left = Math.max(0, Math.min(x, wrap.offsetWidth - tip.offsetWidth)) + "px";
+    };
+  const wrap = h(
+    "figure.chart.day-chart",
+    {},
+    h("div.chart-top.mute", {}, compactNumber(max)),
+    h(
+      "div.bars",
+      { role: "img", "aria-label": msg("{0} days, {1} in total, {2} at most", days, text(sum), text(max)) },
+      all.map((x) =>
+        h(
+          "span",
+          { onpointerenter: (e) => show(e, x), onpointerleave: () => (tip.hidden = true) },
+          x[1] > 0 && h("i", { style: { height: Math.max(2, (x[1] / max) * 100) + "%" } }),
+        ),
+      ),
+    ),
+    h("div.chart-axis", {}, h("span", {}, shortDay(all[0][0])), h("span.push", {}, msg("today"))),
+    tip,
+  );
+  return wrap;
 }
 /** Setting row: description on the left, control on the right. */
 export const settingRow = (name, description, ...controls) =>

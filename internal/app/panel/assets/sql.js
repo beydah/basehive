@@ -27,6 +27,7 @@ import {
   fold,
   timeAgo,
   quoteIdent,
+  formatNumber,
 } from "./core.js";
 import { dataGrid } from "./grid.js";
 

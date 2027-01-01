@@ -1,4 +1,4 @@
-// Project settings: general, API limits, access, members, activity log, danger zone.
+// Project settings: general, API limits, access, members, activity log, danger zone. Sign-in and AI have their own files.
 import { msg } from "./i18n.js";
 import {
   h,
@@ -29,9 +29,10 @@ import {
 import { state, loadProjects, render } from "./shell.js";
 import { deleteProjectDialog } from "./projects.js";
 import { signIn } from "./signin.js";
+import { ai } from "./ai.js";
 
 export async function settings(c) {
-  return ({ general, signin: signIn, limits, access, members, activity: auditLog }[c.path[0]] ?? general)(c);
+  return ({ general, signin: signIn, ai, limits, access, members, activity: auditLog }[c.path[0]] ?? general)(c);
 }
 const patchProject = async (c, changes, message = msg("Saved")) => {
   await api(`/projects/${c.ref}`, { method: "PATCH", body: changes });
@@ -474,6 +475,24 @@ const ACTIONS = {
   "rls.disable": msg("Row level security turned off"),
   "realtime.enable": msg("Realtime turned on"),
   "realtime.disable": msg("Realtime turned off"),
+  "ai.settings": msg("AI settings changed"),
+  "ai.table_add": msg("Automatic vectors turned on"),
+  "ai.table_remove": msg("Automatic vectors turned off"),
+  "ai.table_rebuild": msg("Vectors made again"),
+  "document.add": msg("Document added"),
+  "document.remove": msg("Document deleted"),
+  "memory.overview": msg("Memory analysis opened"),
+  "memory.review": msg("Memory of others read"),
+  "memory.review_change": msg("Memory of somebody changed"),
+  "memory.review_delete": msg("Memory of somebody deleted"),
+  "memory.team_add": msg("Memory added for the team"),
+  "memory.forget_all": msg("Own memory deleted"),
+  "queue.create": msg("Queue created"),
+  "queue.update": msg("Queue changed"),
+  "queue.delete": msg("Queue deleted"),
+  "queue.send": msg("Message added"),
+  "queue.message_delete": msg("Message deleted"),
+  "queue.purge": msg("Queue emptied"),
   "session.cancel": msg("Query cancelled"),
   "session.terminate": msg("Connection closed"),
 };
@@ -484,6 +503,11 @@ const WORDS = {
     server: msg("Server"),
     unknown: msg("unknown"),
     nightly: msg("nightly"),
+    duplicates: msg("Duplicates"),
+    conflicts: msg("Conflicts"),
+    sensitive: msg("Sensitive"),
+    unused: msg("Never used"),
+    unconfirmed: msg("Unconfirmed"),
     manual: msg("manual"),
   },
   word = (x) => WORDS[x] ?? x;

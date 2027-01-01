@@ -3,10 +3,10 @@
 window.walk = async (P) => {
   const pages =
     `/ /tables/products /tables/orders /sql /database/diagram /database/tables /database/functions /database/triggers
-    /database/enums /database/indexes /database/extensions /database/policies /database/jobs /database/webhooks /database/migrations
-    /database/compare /database/backups /users /storage /realtime /advisor/security /advisor/performance /advisor/queries
-    /advisor/connections /logs /api/app /api/agent /api/keys /api/tables /api/types /api/guide /settings/general /settings/signin
-    /settings/limits /settings/access /settings/members /settings/activity`
+    /database/enums /database/indexes /database/extensions /database/policies /database/jobs /database/webhooks /database/queues
+    /database/migrations /database/compare /database/backups /users /storage /realtime /documents /memory /memory/analysis
+    /memory/everyone /advisor/security /advisor/performance /advisor/queries /advisor/connections /logs /api/app /api/agent /api/keys /api/tables /api/types /api/guide /settings/general /settings/signin
+    /settings/ai /settings/limits /settings/access /settings/members /settings/activity`
       .split(/\s+/)
       .map((x) => P + x);
   const found = [],
@@ -32,7 +32,7 @@ window.walk = async (P) => {
     const ms = Math.round(performance.now() - start),
       content = document.querySelector(".content");
     await wait(120);
-    const scrolls = ".scroll-x, .grid, .diagram, pre, .log-list, [role=grid], .side, .rail, .one-row, .truncate";
+    const scrolls = ".scroll-x, .grid, .diagram, pre, .log-list, [role=grid], .side, .rail, .one-row, .truncate, .tabs";
     const wide = [...document.querySelectorAll("#root *")].filter((e) => {
       const b = e.getBoundingClientRect();
       return b.width && b.right > innerWidth + 2 && !e.closest(scrolls);

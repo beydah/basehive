@@ -1,5 +1,5 @@
 // Server-wide pages: team, agent keys, server status and access, activity log.
-import { msg, locale, serverText } from "./i18n.js";
+import { msg, locale } from "./i18n.js";
 import {
   h,
   api,
@@ -25,6 +25,7 @@ import {
   formatDuration,
   codeBlock,
   settingRow,
+  switchButton,
 } from "./core.js";
 import { state } from "./shell.js";
 import { createKeyDialog, keyTable } from "./connect.js";
@@ -152,6 +153,22 @@ export async function team(c) {
     else toast(msg("Saved"));
     c.reload();
   }
+  /** To look at the memory of others is a permission of its own, also for administrators. */
+  const mayReview = async (m, on) => {
+    if (
+      on &&
+      !(await confirmDialog(
+        msg("Let {0} review what agents remember?", m.name),
+        msg(
+          "They see, correct and delete the memory of everybody in the projects they can open. Every look is recorded in the activity log.",
+        ),
+        { primary: msg("Allow"), harmless: true },
+      ))
+    )
+      return false;
+    await api(`/members/${m.id}`, { method: "PATCH", body: { memory_review: on } });
+    toast(msg("Saved"));
+  };
   const menu = (anchor, m) =>
     openMenu(
       anchor,
@@ -205,7 +222,7 @@ export async function team(c) {
     ),
     members.length
       ? table(
-          [msg("Person"), msg("Projects"), msg("Status"), msg("Last sign-in"), ""],
+          [msg("Person"), msg("Projects"), msg("Status"), msg("Last sign-in"), msg("Reviews memory"), ""],
           members.map((m) => {
             const b = iconButton("more", msg("{0} actions", m.name), () => menu(b, m));
             return h(
@@ -248,6 +265,18 @@ export async function team(c) {
                       : badge(msg("invitation pending"), "warn"),
               ),
               h("td", {}, formatWhen(m.last_login_at)),
+              h(
+                "td",
+                {},
+                switchButton(
+                  msg("{0} may review what agents remember", m.name),
+                  m.memory_review,
+                  (on) => mayReview(m, on),
+                  {
+                    title: msg("May review what agents remember"),
+                  },
+                ),
+              ),
               h("td", {}, h("div.row", {}, b)),
             );
           }),
@@ -399,7 +428,7 @@ export async function server(c) {
         ),
       ),
       tile(
-        msg("Memory"),
+        msg("Memory in use"),
         formatBytes(status.app.container_bytes || status.app.heap_bytes),
         memoryLimit ? msg("limit {0}", formatBytes(memoryLimit)) : msg("app"),
         memoryLimit > 0 && ratioBar(status.app.container_bytes, memoryLimit),

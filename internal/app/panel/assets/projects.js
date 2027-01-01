@@ -453,7 +453,7 @@ function welcome(me) {
         "div.start-grid",
         {},
         start("plus", msg("Empty project"), msg("Start from scratch"), {}, "main"),
-        start("sparkles", msg("From a template"), msg("To-do, blog, shop, bookings or chat"), { kind: "template" }),
+        start("sparkles", msg("From a template"), msg("To-do, blog, shop, bookings, chat or documents"), { kind: "template" }),
         start("link", msg("Move from Supabase"), msg("Tables, policies and users"), { kind: "supabase" }),
       ),
     ),
@@ -618,7 +618,7 @@ export async function newProjectDialog(preset = {}) {
   };
   const KINDS = [
     ["empty", "plus", msg("Empty project"), msg("Start from scratch")],
-    ["template", "sparkles", msg("From a template"), msg("To-do, blog, shop, bookings or chat")],
+    ["template", "sparkles", msg("From a template"), msg("To-do, blog, shop, bookings, chat or documents")],
     ["clone", "branch", msg("Copy of a project"), msg("Duplicate a project to try things out")],
     ["backup", "archive", msg("From a backup"), msg("Open an earlier state as a new project")],
     ["supabase", "link", msg("Move from Supabase"), msg("Tables, policies and users")],

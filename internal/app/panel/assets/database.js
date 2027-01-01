@@ -1,4 +1,4 @@
-// Database section: schema diagram, tables, functions, triggers, enums, indexes, extensions, policies, scheduled jobs, webhooks, migrations, compare and backups.
+// Database section: schema diagram, tables, functions, triggers, enums, indexes, extensions, policies, scheduled jobs, webhooks, queues, migrations, compare and backups.
 import { msg, locale, serverText } from "./i18n.js";
 import {
   h,
@@ -21,6 +21,7 @@ import {
   toast,
   emptyState,
   pageHeader,
+  tabs,
   table,
   badge,
   formatDate,
@@ -51,6 +52,7 @@ import {
   tableSql,
 } from "./structure.js";
 import { newProjectDialog } from "./projects.js";
+import { queues } from "./queues.js";
 
 const COMMANDS = {
     SELECT: msg("read"),
@@ -86,6 +88,7 @@ export async function database(c) {
       policies,
       jobs,
       webhooks,
+      queues,
       migrations,
       compare,
       backups,
@@ -508,17 +511,9 @@ async function tablePage(c) {
           "danger",
         ),
     ),
-    h(
-      "nav.tabs",
-      {},
-      TABS.map(([k, name, n]) =>
-        h(
-          "a",
-          { href: `${base}/${k}`, "aria-current": k === tab ? "page" : null },
-          name,
-          n !== undefined && h("span.mute", {}, ` ${n}`),
-        ),
-      ),
+    tabs(
+      TABS.map(([k, name, n]) => [k, name, `${base}/${k}`, n]),
+      tab,
     ),
     ...content,
   ];

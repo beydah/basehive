@@ -1172,6 +1172,9 @@ input[type="checkbox"]:checked {
   padding: 16px;
   align-items: start;
 }
+.setting-row.one {
+  grid-template-columns: minmax(0, 1fr);
+}
 .setting-row + .setting-row {
   border-top: 1px solid var(--line);
 }
@@ -1526,6 +1529,9 @@ dialog.palette {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 10px;
+}
+.option.dense {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
 }
 .option label {
   display: grid;
@@ -2499,6 +2505,33 @@ dialog.palette {
     background: Highlight;
   }
 }
+/* bars per day: plain boxes, so that their corners stay round at every width */
+.bars {
+  display: flex;
+  align-items: stretch;
+  height: 128px;
+  padding-top: 18px;
+  border-bottom: 1px solid var(--line3);
+  background: linear-gradient(var(--line), var(--line)) 0 18px / 100% 1px no-repeat;
+}
+.bars > span {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+}
+.bars > span:hover {
+  background: color-mix(in srgb, var(--mute) 14%, transparent);
+}
+.bars i {
+  width: clamp(2px, 68%, 14px);
+  border-radius: 3px 3px 0 0;
+  background: var(--chart);
+}
+.day-chart .tooltip {
+  top: -18px;
+}
 .chart-top {
   position: absolute;
   left: 0;
@@ -2945,6 +2978,145 @@ td.narrow-cell {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.short {
+  min-height: 0;
+}
+.bad-text,
+.job-log .cell-text {
+  color: var(--bad);
+}
+.text-block {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.clamp,
+.memory-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--brand) 26%, transparent);
+  color: inherit;
+}
+.card.picked {
+  border-color: var(--brand);
+}
+.wide-gap {
+  gap: 22px;
+}
+.card-foot.wrap {
+  flex-wrap: wrap;
+}
+[hidden] + .card-foot {
+  border-top: 0;
+}
+td > .switch {
+  display: block;
+}
+.grow-cell {
+  width: 46%;
+}
+.ask {
+  display: flex;
+  gap: 8px;
+}
+
+/* memory of agents */
+.memory {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: flex-start;
+  padding: 12px 12px 12px 16px;
+}
+/* the text takes the space; with a wide row of buttons these move below it */
+.memory > :first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.memory > :last-child:not(:first-child) {
+  flex: none;
+  margin-left: auto;
+}
+.memory + .memory {
+  border-top: 1px solid var(--line2);
+}
+.memory.old .memory-text {
+  color: var(--mute);
+  text-decoration: line-through;
+}
+.memory-text {
+  -webkit-line-clamp: 3;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+button.memory-text {
+  cursor: pointer;
+}
+button.memory-text:hover {
+  color: var(--brand-ink);
+}
+.memory-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  color: var(--mute);
+  font-size: 12.5px;
+}
+.memory-parts b {
+  color: var(--ink2);
+  font-weight: 500;
+}
+.memory-part {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.memory-part.unsure {
+  color: var(--warn);
+}
+.ranking {
+  display: grid;
+  gap: 10px;
+}
+.full {
+  grid-column: 1 / -1;
+}
+.full > .ranking {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 10px 48px;
+}
+.ranking li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 44px;
+  gap: 14px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 560px) {
+  .ranking li {
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) 30px;
+  }
+}
+.ranking li > div:first-child {
+  display: grid;
+}
+.ranking li > :last-child {
+  text-align: right;
 }
 
 /* menus: the marker behind the current link glides to the next one */
@@ -3431,8 +3603,13 @@ dialog::backdrop {
     padding: 0;
     border: 0;
   }
-  table.stacked td:last-child {
+  table.stacked td:last-child,
+  table.stacked .grow-cell {
     flex-basis: 100%;
+  }
+  table.stacked.compact td:last-child {
+    flex-basis: auto;
+    margin-left: auto;
   }
   table.stacked td:last-child .row {
     justify-content: flex-start;

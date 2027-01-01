@@ -8,6 +8,7 @@ export const TEMPLATES = [
   ["shop", "box", msg("Shop"), msg("Products, orders, a few sample products")],
   ["bookings", "clock", msg("Bookings"), msg("Rooms or people that cannot be booked twice")],
   ["chat", "bolt", msg("Team chat"), msg("Rooms with members and realtime messages")],
+  ["rag", "documents", msg("Documents & search"), msg("Knowledge base with search by words and meaning")],
 ];
 export const templateSql = async (id) => {
   const r = await fetch(new URL(`./templates/${id}.sql`, import.meta.url));

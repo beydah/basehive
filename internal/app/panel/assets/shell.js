@@ -50,6 +50,9 @@ const PROJECT = [
   ["storage", msg("Files"), "folder", ["app", "storage"], "storage"],
   ["realtime", msg("Realtime updates"), "bolt", ["app", "realtime"], "read"],
   "-",
+  ["documents", msg("Documents"), "documents", ["documents", "documents"], "read"],
+  ["memory", msg("Memory"), "memory", ["memory", "memory"], "memory"],
+  "-",
   ["advisor", msg("Advisor"), "shield", ["monitoring", "advisor"], "read"],
   ["logs", msg("Logs"), "list", ["monitoring", "logs"], "read"],
   ["api", msg("API & connect"), "code", ["connect", "connect"], "read"],
@@ -70,7 +73,12 @@ export const SUBNAV = {
       ["extensions", msg("Extensions")],
     ],
     [msg("Access"), ["policies", msg("Policies")]],
-    [msg("Automation"), ["jobs", msg("Scheduled jobs")], ["webhooks", msg("Webhooks"), "schema"]],
+    [
+      msg("Automation"),
+      ["jobs", msg("Scheduled jobs")],
+      ["webhooks", msg("Webhooks"), "schema"],
+      ["queues", msg("Queues")],
+    ],
     [
       msg("Versions & backups"),
       ["migrations", msg("Migrations")],
@@ -94,6 +102,7 @@ export const SUBNAV = {
       msg("Settings"),
       ["general", msg("General")],
       ["signin", msg("Sign-in & email"), "settings"],
+      ["ai", msg("AI")],
       ["limits", msg("API limits")],
       ["access", msg("Access"), "server"],
       ["members", msg("Members")],
@@ -108,17 +117,21 @@ const SEARCH_WORDS = {
   sql: msg("query console"),
   users: msg("accounts people invite sign-up"),
   storage: msg("bucket upload images documents"),
+  documents: msg("rag vector embedding knowledge base semantic search"),
+  memory: msg("remember recall agents learned forget"),
   logs: msg("errors requests"),
   "database/diagram": msg("relations erd"),
   "database/policies": msg("rls row level security permissions"),
   "database/jobs": msg("cron schedule timer"),
   "database/webhooks": "n8n http",
+  "database/queues": msg("pgmq message worker background"),
   "database/compare": msg("difference copy migrate"),
   "database/backups": msg("restore download dump"),
   "api/app": msg("url address supabase client"),
   "api/agent": "claude cursor codex ai mcp",
   "api/keys": msg("token secret publishable"),
   "settings/signin": msg("login google github smtp password reset"),
+  "settings/ai": msg("gemini openai ollama embedding vector model provider rag"),
   "settings/limits": "cors origin",
   "settings/access": msg("ip allow list"),
   "advisor/queries": msg("performance index"),
@@ -508,6 +521,9 @@ function markCurrent(nav, key, build, current) {
   }
   for (const a of nav.querySelectorAll("a"))
     a.dataset.name === current ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  placeMark(nav);
+}
+function placeMark(nav) {
   const a = $("[aria-current]", nav),
     m = $(".nav-mark", nav);
   if (!m) return;
@@ -966,6 +982,7 @@ function statusCard({ p, api: a, can }) {
 }
 const INVITE = "#/invite/";
 let undo = false;
+addEventListener("resize", () => [rail, side].forEach((x) => x && placeMark(x)));
 addEventListener("hashchange", async (e) => {
   if (undo) {
     undo = false;

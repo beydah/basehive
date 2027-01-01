@@ -19,7 +19,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-![The BaseHive panel: project home, table editor, schema diagram and SQL editor](docs/images/tour.gif)
+![The BaseHive panel: project home, table editor, schema diagram, SQL editor, document search and agent memory](docs/images/tour.gif)
 
 ## Install
 

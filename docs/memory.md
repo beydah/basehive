@@ -4,6 +4,8 @@ An AI agent forgets everything when its conversation ends. BaseHive gives it a p
 
 A memory belongs to a **person** in one project, not to an agent. If you use one agent for writing and another for code, both know that you like short answers, as long as they are connected to the same project. You can read, correct and delete all of it.
 
+![The page Memory: each entry with its kind, the agent that wrote it and when it was last used](images/memory.png)
+
 ## Connect an agent
 
 1. Create an agent key on **API & connect > Agents and MCP** with the permission **Memory**. Everybody on the team can do this for themselves, also with the role *viewer*.

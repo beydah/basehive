@@ -4,6 +4,8 @@ A knowledge base for an AI app, often called RAG: you add documents, and a quest
 
 The search looks for the words of the question **and** for its meaning. "How do I get reimbursed?" finds the paragraph about refunds, and "error 4711" still finds the one page with that number. Everything lives in two ordinary tables of your project, so policies, backups and SQL work as usual.
 
+![The page Documents: a question and the passages that answer it, with the place each one had by words and by meaning](images/documents.png)
+
 ## Set it up
 
 1. **Add the tables.** On the page **Documents**, or with **New project** > template **Documents & search**. It is a [migration](../internal/app/panel/assets/templates/rag.sql) that you can read and change.

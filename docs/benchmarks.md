@@ -18,6 +18,8 @@ docker stats --no-stream    # memory of the containers
 
 See [development.md](development.md) for how to start a server to measure. Memory with all projects asleep is read when no request has arrived for longer than `BASEHIVE_IDLE_MINUTES`.
 
+The tables were measured with version 0.1.0. Side by side on the same computer, 0.2.0 stayed within the noise: five alternating rounds, and nearly the same processor time for each request.
+
 ## Requests
 
 | Request | Concurrent | Requests per second | Median | 95th percentile |

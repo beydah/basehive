@@ -170,6 +170,18 @@ jobs:
           sh -s -- --dir "$DIR" --port 9999 <install.sh
           [ "$before" = "$(sha256sum "$DIR/.env")" ]
           curl -fsS http://localhost:8123/health
+      - name: Built-in HTTPS
+        env:
+          COMPOSE_PROJECT_NAME: basehive-https
+        run: |
+          # nobody answers at this address: a test must not ask Let's Encrypt for a name that does not exist
+          sh install.sh --dir "$DIR-https" --port 8124 --domain db.example.test --version 0.0.0-ci --no-start
+          cd "$DIR-https" && echo 'BASEHIVE_ACME_URL=https://127.0.0.1:1/directory' >>.env
+          docker compose up -d --wait
+          curl -fsS http://localhost:8124/health
+          # without a certificate yet: port 80 listens, knows its own name and asks for patience
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: db.example.test' http://localhost/)" = 503 ]
+          docker compose down -v
       - name: Refuses to create new secrets for old data
         run: |
           if sh install.sh --dir "$DIR-other" --no-start; then exit 1; fi

@@ -118,6 +118,7 @@ const key = async (k, code, modifiers = 0) => {
     await send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code, modifiers });
 };
 const CELL = `document.querySelectorAll('[role=gridcell]')[2]`, // the name of the first product
+  QUESTION = `[...document.querySelectorAll('.content label')].find((x) => /^Question/.test(x.textContent.trim()))?.parentElement.querySelector('input')`,
   link = (href) => `document.querySelector('.rail a[href="#/p/demo-shop${href}"]')`,
   named = (sel, text) => `[...document.querySelectorAll('${sel}')].find((x) => x.textContent.trim() === '${text}')`,
   still = async (name) =>
@@ -129,8 +130,11 @@ const CELL = `document.querySelectorAll('[role=gridcell]')[2]`, // the name of t
 await send("Page.enable");
 await send("Page.setBypassCSP", { enabled: true });
 await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+await send("Page.navigate", { url: home });
+await sleep(800);
 await run(`localStorage.setItem("basehive.lang", "en"); localStorage.setItem("basehive.theme", "dark")`);
 await send("Page.navigate", { url: home + "#/p/demo-shop" });
+await send("Page.reload"); // only the part after # changed: the settings count from the next load
 await sleep(2500);
 await run(POINTER);
 await run(`document.querySelector(".demo-bar button")?.click()`);
@@ -168,8 +172,17 @@ await sleep(700);
 await point(named("button", "Run"));
 await sleep(1700);
 await still("sql.png");
-await point(link("/advisor"));
-await sleep(1600);
+await point(link("/documents"));
+await sleep(1100);
+await point(QUESTION);
+await type("Can I send a plant back?");
+await sleep(200);
+await key("Enter", 13);
+await sleep(2400);
+await still("documents.png");
+await point(link("/memory"));
+await sleep(1700);
+await still("memory.png");
 await point(link(""));
 await sleep(900);
 await point(`document.querySelector('[aria-label="Change theme"]')`);
@@ -191,7 +204,7 @@ const r = spawnSync(
     ..."-y -v error -f concat -safe 0 -i".split(" "),
     join(work, "list.txt"),
     "-filter_complex",
-    "fps=12,scale=1100:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
+    "fps=10,scale=1000:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
     join(out, "tour.gif"),
   ],
   { stdio: "inherit" },

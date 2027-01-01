@@ -29,7 +29,7 @@ Knowledge bases, a memory for agents and queues, with fewer dependencies than be
 
 ### Security
 
-- Somebody who may change the structure of a project could run code with the rights of the system role, and so read password hashes, API key hashes and statistics of the whole server: with functions that have the name of a built-in one, with types in the temporary schema, with functions in indexes, statistics or checks (Postgres runs them while it plans a query), or with triggers that run when a user is deleted or a backup is opened. Found in our own reviews. **Please upgrade, above all if several people or agents work on your server.**
+- Somebody who may change the structure of a project could run code with the rights of the system role, and so read password hashes, API key hashes and statistics of the whole server: with functions that have the name of a built-in one, with types in the temporary schema, with functions in indexes, statistics, checks or partition keys (Postgres runs them while it plans a query or creates a trigger), or with triggers that run when a user is deleted or a backup is opened. Found in our own reviews. **Please upgrade, above all if several people or agents work on your server.**
 - Casts with their own function (`create cast ... with function`) are refused; existing ones are dropped at the first start, and left out when an old backup is opened. If something in the project still needs such a cast, it stays and the log of `basehive-db` names it.
 
 ### Fixed

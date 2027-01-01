@@ -451,9 +451,8 @@ func (s *Server) overview(ctx context.Context, p *principal, r *http.Request, w 
 		return nil, err
 	}
 	var buckets, objects, size int64
-	err = s.db.as(ctx, serviceIdentity, func(tx pgx.Tx) error { // tables of the project: not with the system role
-		return tx.QueryRow(ctx, "select (select count(*) from storage.buckets), count(*), coalesce(sum((metadata ->> 'size')::bigint), 0) from storage.objects").Scan(&buckets, &objects, &size)
-	})
+	// Tables of the project: not with the system role
+	err = s.db.Admin.QueryRow(ctx, "select (select count(*) from storage.buckets), count(*), coalesce(sum((metadata ->> 'size')::bigint), 0) from storage.objects").Scan(&buckets, &objects, &size)
 	if err != nil {
 		return nil, err
 	}

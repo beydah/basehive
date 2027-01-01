@@ -166,7 +166,7 @@ A new text in the panel goes through `msg("...")`, written out where it is used,
 ## Rules of the code
 
 - SQL: names are looked up in the schema cache and quoted, values travel as `$1` parameters. Never build SQL by joining text from a request.
-- The system role never meets code of a project. It neither reads nor writes tables of the project, `storage.objects` and `storage.buckets` included: use the connections `Admin` or `API`, or a function without `security definer`. Its connections and `security definer` functions have the search path `pg_catalog, pg_temp`, and users are deleted as `basehive_remover`. `boundary.test.mjs` tries the ways around this; add yours.
+- The system role never meets code of a project. It neither reads nor writes tables of the project, `storage.objects` and `storage.buckets` included, and creates no triggers on them: use the connections `Admin` or `API`, or a function without `security definer`. Its connections and `security definer` functions have the search path `pg_catalog, pg_temp`, and users are deleted over the connection `Remove`. `boundary.test.mjs` tries the ways around this; add yours.
 - Files in `migrations` and `control` that were released are never changed. Add a new numbered file.
 - Every structure change made in the panel is stored as a named migration.
 - The panel sets text with `textContent` only. No `innerHTML`, no inline scripts or styles, no browser dialogs; the content security policy blocks most of it, and `panel.test.mjs` checks the rest.

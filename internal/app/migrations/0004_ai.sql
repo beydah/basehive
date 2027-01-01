@@ -42,9 +42,13 @@ begin
 end $$;
 revoke execute on function basehive.embed() from public;
 
--- The tables belong to the project. Postgres runs functions from their indexes, statistics and checks already while it plans a query,
--- so a security definer function must not read them: the rows are looked up with the rights of the caller (embed_again), and the
--- system part only takes the keys (embed_add).
+-- The tables belong to the project. Postgres runs functions from their indexes, statistics, checks and partition keys already while
+-- it plans a query or creates a trigger, so security definer functions must not touch them: embed_table and embed_again run with the
+-- rights of the caller, and the system parts embed_save, embed_source and embed_add only see names and keys.
+create function basehive.embed_save(table_name text, columns text[], target text) returns uuid language sql security definer as $$
+  insert into basehive.vectorizers as x (table_name, columns, target) values (embed_save.table_name, embed_save.columns, embed_save.target)
+    on conflict on constraint vectorizers_target do update set columns = excluded.columns returning x.id
+$$;
 create function basehive.embed_source(id uuid, out table_name text, out target text) language sql stable security definer as $$
   select v.table_name, v.target from basehive.vectorizers v where v.id = embed_source.id
 $$;
@@ -73,38 +77,34 @@ begin
   return n;
 end $$;
 
-create function basehive.embed_attach(table_name text, columns text[], target text) returns uuid language plpgsql security definer as $$
-declare t regclass := to_regclass('public.' || quote_ident(table_name)); pk text[]; v uuid; c text; typ text; trg text;
+-- Fills a vector column from text columns, from now on and for the rows that are there. For migrations:
+-- select basehive.embed_table('products', '{name,description}', 'embedding');
+create function basehive.embed_table(table_name text, columns text[], target text default 'embedding') returns uuid language plpgsql as $$
+declare t text := 'public.' || pg_catalog.quote_ident(table_name); o oid := pg_catalog.to_regclass(t); pk text[]; v uuid; c text; typ text; trg text;
 begin
-  if t is null then raise exception 'There is no table %', table_name using errcode = '22023'; end if;
-  select array_agg(a.attname::text order by k.i) into pk from pg_index i, unnest(i.indkey::int2[]) with ordinality k(n, i) join pg_attribute a on a.attrelid = t and a.attnum = k.n
-    where i.indrelid = t and i.indisprimary;
+  if o is null then raise exception 'There is no table %', table_name using errcode = '22023'; end if;
+  select pg_catalog.array_agg(a.attname::text order by k.i) into pk from pg_catalog.pg_index i, pg_catalog.unnest(i.indkey::int2[]) with ordinality k(n, i) join pg_catalog.pg_attribute a on a.attrelid = o and a.attnum = k.n
+    where i.indrelid = o and i.indisprimary;
   if pk is null then raise exception 'The table % needs a primary key', table_name using errcode = '22023'; end if;
-  if coalesce(cardinality(columns), 0) not between 1 and 5 then raise exception 'Pick one to five columns with text' using errcode = '22023'; end if;
+  if coalesce(pg_catalog.cardinality(columns), 0) not between 1 and 5 then raise exception 'Pick one to five columns with text' using errcode = '22023'; end if;
   foreach c in array columns || target loop
-    select y.typname into typ from pg_attribute a join pg_type y on y.oid = a.atttypid where a.attrelid = t and a.attname = c and a.attnum > 0 and not a.attisdropped and (c <> target or a.attgenerated = '');
+    select y.typname into typ from pg_catalog.pg_attribute a join pg_catalog.pg_type y on y.oid = a.atttypid where a.attrelid = o and a.attname = c and a.attnum > 0 and not a.attisdropped and (c <> target or a.attgenerated = '');
     if c = target and typ is distinct from 'vector' and typ is distinct from 'halfvec' then raise exception 'The column % must be of type vector', c using errcode = '22023'; end if;
     if c <> target and (typ is null or typ in ('vector', 'halfvec', 'bytea')) then raise exception 'There is no text column %', c using errcode = '22023'; end if;
     typ := null;
   end loop;
-  insert into basehive.vectorizers as x (table_name, columns, target) values (embed_attach.table_name, embed_attach.columns, embed_attach.target)
-    on conflict on constraint vectorizers_target do update set columns = excluded.columns returning x.id into v;
-  trg := 'basehive_embed_' || left(v::text, 8);
-  execute format('drop trigger if exists %I on %s', trg, t);
-  execute format('create trigger %I after insert or update on %s for each row execute function basehive.embed(%L, %L, %L, %L)', trg, t, v, pk, columns, target);
-  return v;
-end $$;
-
--- Fills a vector column from text columns, from now on and for the rows that are there. For migrations:
--- select basehive.embed_table('products', '{name,description}', 'embedding');
-create function basehive.embed_table(table_name text, columns text[], target text default 'embedding') returns uuid language plpgsql as $$
-declare v uuid := basehive.embed_attach(table_name, columns, target);
-begin
+  v := basehive.embed_save(table_name, columns, target);
+  trg := 'basehive_embed_' || pg_catalog.left(v::text, 8);
+  execute pg_catalog.format('drop trigger if exists %I on %s', trg, t);
+  execute pg_catalog.format('create trigger %I after insert or update on %s for each row execute function basehive.embed(%L, %L, %L, %L)', trg, t, v, pk, columns, target);
   perform basehive.embed_again(v, true);
   return v;
 end $$;
-revoke execute on function basehive.embed_source(uuid), basehive.embed_add(uuid, jsonb[]), basehive.embed_again(uuid, boolean), basehive.embed_attach(text, text[], text), basehive.embed_table(text, text[], text) from public;
-grant execute on function basehive.embed_source(uuid), basehive.embed_add(uuid, jsonb[]), basehive.embed_again(uuid, boolean), basehive.embed_attach(text, text[], text), basehive.embed_table(text, text[], text) to basehive_admin;
+revoke execute on function basehive.embed_save(text, text[], text), basehive.embed_source(uuid), basehive.embed_add(uuid, jsonb[]), basehive.embed_again(uuid, boolean), basehive.embed_table(text, text[], text) from public;
+grant execute on function basehive.embed_save(text, text[], text), basehive.embed_source(uuid), basehive.embed_add(uuid, jsonb[]), basehive.embed_again(uuid, boolean), basehive.embed_table(text, text[], text) to basehive_admin;
+-- The project puts these triggers on its tables itself, for the same reason
+grant usage on schema realtime to basehive_admin;
+grant execute on function basehive.embed(), basehive.webhook(), realtime.notify(), storage.to_trash() to basehive_admin;
 
 -- Writing a vector is not a change anybody waits for: no webhook and no realtime event
 create or replace function basehive.webhook() returns trigger language plpgsql security definer set search_path = '' as $$

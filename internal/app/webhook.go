@@ -220,7 +220,7 @@ func (s *Server) syncHooks(ctx context.Context) error {
 		if j.add {
 			q = "create trigger basehive_webhook after insert or update or delete on public." + rest.Ident(j.t) + " for each row execute function basehive.webhook()"
 		}
-		if _, err := s.db.Sys.Exec(ctx, q); err != nil {
+		if _, err := s.db.Admin.Exec(ctx, q); err != nil {
 			return err
 		}
 	}

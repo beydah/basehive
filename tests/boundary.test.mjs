@@ -155,6 +155,13 @@ test("the system role never plans a query on a table of a project", async (t) =>
       create index on child_${i} ((length(name) + trap('index of a child of ${table}')));
       ${table === "things" ? "create index on things ((id + trap('index on things')));" : ""}
       create statistics stat_${i} on (length(name) + trap('statistics on ${table}')), name from ${table}; analyze ${table};`);
+  // The key of a partitioned table can be an expression too, also one level down, where the parent has a primary key
+  await run(`create table parts (id int, name text) partition by range ((id + trap('key of a partitioned table')));
+    create table parts_1 partition of parts for values from (0) to (1000);
+    create table nested (id int not null, name text, v extensions.vector(768)) partition by range (id);
+    create table nested_1 partition of nested for values from (0) to (1000) partition by range ((id + trap('key of a partition')));
+    create table nested_1_1 partition of nested_1 for values from (0) to (2000);
+    alter table only nested add primary key (id); insert into nested values (1, 'a parcel');`);
   const caught = async (r = ref) => {
     const q = `select via from leak where got union select 'lock ' || objid from pg_locks where locktype = 'advisory' and classid = 4711 order by 1`;
     return (await admin(`/projects/${r}/sql`, { method: "POST", body: { sql: q, write: true } })).results
@@ -198,11 +205,11 @@ test("the system role never plans a query on a table of a project", async (t) =>
   });
   await step("vectors", async () => {
     await at("/ai", provider.settings, "PUT");
-    await run("select basehive.embed_table('things', '{name}', 'v')");
+    await run("select basehive.embed_table('things', '{name}', 'v'), basehive.embed_table('nested', '{name}', 'v')");
     const settled = () => until(async () => (await at("/ai")).status.waiting === 0, 20000);
     await settled();
     assert.equal(Number((await run("select count(*) from only things where v is not null"))[0][0]), 30);
-    const [x] = (await at("/ai")).tables;
+    const x = (await at("/ai")).tables.find((x) => x.table === "things");
     await at(`/ai/tables/${x.id}/rebuild`, {});
     await settled();
     await at("/ai", { ...provider.settings, model: "another" }, "PUT");
@@ -212,8 +219,9 @@ test("the system role never plans a query on a table of a project", async (t) =>
     await run(`alter table things add owner uuid references auth.users (id) on delete cascade`);
     const { id } = await at("/users", { email: "mia@example.test", password: "password " + suffix });
     await run(`update only things set owner = '${id}' where id = 1`);
-    await at("/realtime", { table: "things", enabled: true });
-    await at("/webhooks", { name: "h", table: "things", events: ["DELETE"], url: "https://example.com/hook" });
+    for (const table of ["things", "nested"]) await at("/realtime", { table, enabled: true });
+    for (const table of ["things", "nested", "parts"])
+      await at("/webhooks", { name: table, table, events: ["DELETE"], url: "https://example.com/hook" });
     await at(`/users/${id}`, {}, "DELETE");
     assert.equal(Number((await run("select count(*) from only things"))[0][0]), 29);
   });

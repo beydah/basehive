@@ -1,6 +1,6 @@
 -- Runs as the superuser on every start (only from inside the container). Safe to run again.
 -- Cluster-wide roles are GROUPS only, nobody can connect with them. Every project has its own login roles
--- (p_<project>_system, _admin, _reader, _api); the app creates them and they can only connect to their own database.
+-- (p_<project>_system, _admin, _reader, _api, _remover); the app creates them and they can only connect to their own database.
 \set ON_ERROR_STOP on
 \getenv pw_hub PW_HUB
 set client_min_messages = warning;

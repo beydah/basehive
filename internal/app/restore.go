@@ -85,31 +85,20 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 	}
 	defer p.Exec(context.WithoutCancel(ctx), "revoke create on schema storage from basehive_admin")
 	j.say("Loading tables and rows")
-	// What belongs to the project is loaded with its own rights, because checks and indexes run its functions. The triggers that
-	// BaseHive puts on its tables come last and call functions only the system role may use; no rows are written any more by then.
-	var ours, theirs, triggers []string
+	// What belongs to the project is loaded with its own rights, because checks, indexes, triggers and partition keys run its functions
+	var ours, theirs []string
 	for _, l := range keep {
-		switch {
-		case strings.HasSuffix(l, " basehive_system"):
+		if strings.HasSuffix(l, " basehive_system") {
 			ours = append(ours, l)
-		case systemTrigger.MatchString(l):
-			q, err := entry(l)
-			if err != nil {
-				return errors.New("the backup content could not be read")
-			}
-			if ourTrigger(q) {
-				triggers = append(triggers, l)
-			} else {
-				theirs = append(theirs, l)
-			}
-		default:
+		} else {
 			theirs = append(theirs, l)
 		}
 	}
 	for _, x := range []struct {
 		kind string
 		list []string
-	}{{"system", ours}, {"admin", theirs}, {"system", triggers}} {
+		then string
+	}{{"system", ours, triggerRights}, {"admin", theirs, ""}} {
 		lst, err := writeList(x.list)
 		if err != nil {
 			return err
@@ -118,6 +107,9 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 		out, err := c.pgTool(ctx, x.kind, "pg_restore", "--exit-on-error", "--single-transaction", "--no-password", "-L", lst, "-d", c.Database, dump).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("pg_restore: %s", tail(string(out), 600))
+		}
+		if _, err := p.Exec(ctx, x.then); err != nil {
+			return hideDSN(err)
 		}
 	}
 	n, err := untar(filepath.Join(dir, "storage.tar.gz"), filepath.Join(c.DataDir, "storage"))
@@ -150,27 +142,13 @@ func withoutCasts(list []string, read func(string) (string, error), j *job) ([]s
 	return out, nil
 }
 
-// Triggers that may be ours, by name. A project can use these names too, so ourTrigger looks at the statement as well.
-var systemTrigger = regexp.MustCompile(` TRIGGER (public .+ basehive_\w+|storage objects objects_trash) basehive_admin$`)
-
-var triggerStatement = regexp.MustCompile(`^CREATE TRIGGER (?:basehive_\w+|objects_trash) AFTER (?:INSERT|UPDATE|DELETE)(?: OR (?:INSERT|UPDATE|DELETE))*` +
-	` ON (?:public|storage)\.(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*) FOR EACH ROW` +
-	` EXECUTE FUNCTION (?:realtime\.notify|basehive\.webhook|basehive\.embed|storage\.to_trash)\((?:'(?:[^']|'')*'(?:, '(?:[^']|'')*')*)?\);` +
-	`(?:\n\nALTER TABLE (?:public|storage)\.(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*) (?:DISABLE|ENABLE ALWAYS|ENABLE REPLICA) TRIGGER (?:basehive_\w+|objects_trash);)?$`)
-
-// ourTrigger tells whether the SQL of a backup entry creates exactly a trigger as BaseHive writes it. Anything else, above all a
-// condition, could run code of the project while the system role creates the trigger.
-func ourTrigger(sql string) bool {
-	i := strings.Index(sql, "\nCREATE TRIGGER ")
-	if i < 0 {
-		return false
-	}
-	q := strings.TrimSpace(sql[i:])
-	if k := strings.Index(q, "\n\n\n--\n-- "); k > 0 { // the comment at the end of the output
-		q = strings.TrimSpace(q[:k])
-	}
-	return triggerStatement.MatchString(q)
-}
+// A backup of version 0.1 does not contain the right to put the triggers of BaseHive on tables: see 0004_ai.sql
+const triggerRights = `grant usage on schema realtime to basehive_admin;
+do $$ declare f text; begin
+  foreach f in array array['storage.to_trash()', 'realtime.notify()', 'basehive.webhook()', 'basehive.embed()'] loop
+    if to_regprocedure(f) is not null then execute 'grant execute on function ' || f || ' to basehive_admin'; end if;
+  end loop;
+end $$`
 
 const dropDefaultACL = `alter default privileges in schema public revoke all on tables from anon, authenticated, service_role, basehive_reader;
 alter default privileges in schema public revoke all on sequences from anon, authenticated, service_role;

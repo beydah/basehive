@@ -646,17 +646,13 @@ func (s *Server) aiRoutes(h func(pattern, scope string, fn adminFn)) {
 			return nil, errNotFound
 		}
 		z := &vectorizer{ID: id}
-		err := pgx.BeginFunc(ctx, s.db.Sys, func(tx pgx.Tx) error {
-			if err := tx.QueryRow(ctx, "delete from basehive.vectorizers where id = $1 returning table_name", id).Scan(&z.Table); err != nil {
-				return err
-			}
-			var there bool
-			if err := tx.QueryRow(ctx, "select to_regclass($1) is not null", z.sql()).Scan(&there); err != nil || !there {
-				return err
-			}
-			_, err := tx.Exec(ctx, "drop trigger if exists basehive_embed_"+id[:8]+" on "+z.sql())
-			return err
-		})
+		err := s.db.Sys.QueryRow(ctx, "select table_name from basehive.vectorizers where id = $1", id).Scan(&z.Table)
+		if err == nil { // the trigger first: without its vectorizer it would refuse every row
+			_, err = s.db.Admin.Exec(ctx, "drop trigger if exists basehive_embed_"+id[:8]+" on "+z.sql())
+		}
+		if err == nil || pgCode(err) == "42P01" { // the table is gone
+			_, err = s.db.Sys.Exec(ctx, "delete from basehive.vectorizers where id = $1", id)
+		}
 		s.audit(ctx, p.Name, "ai.table_remove", z.Table, nil, err)
 		return map[string]bool{"ok": err == nil}, err
 	})

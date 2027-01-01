@@ -32,6 +32,7 @@ type DB struct {
 	API    *pgxpool.Pool // authenticator: switches to the role of the client on every request
 	Admin  *pgxpool.Pool // basehive_admin: SQL from the panel and agents
 	Reader *pgxpool.Pool // read-only SQL
+	Remove *pgxpool.Pool // basehive_remover: deletes users, which runs triggers and cascades on tables of the project
 	cache  atomic.Pointer[rest.Cache]
 	reload sync.Mutex
 	gen    atomic.Int64
@@ -62,7 +63,7 @@ func OpenDB(ctx context.Context, c *Config) (*DB, error) {
 		reset bool
 	}{
 		{&d.Sys, "system", 4, time.Minute, false}, {&d.API, "api", 10, time.Minute, false},
-		{&d.Admin, "admin", 3, 30 * time.Second, true}, {&d.Reader, "reader", 2, 30 * time.Second, true},
+		{&d.Admin, "admin", 3, 30 * time.Second, true}, {&d.Reader, "reader", 2, 30 * time.Second, true}, {&d.Remove, "remover", 2, 30 * time.Second, true},
 	} {
 		if *x.p, err = pool(context.WithoutCancel(ctx), c.dsn(x.kind), x.max, x.idle, x.reset); err != nil {
 			d.Close()
@@ -77,7 +78,7 @@ func OpenDB(ctx context.Context, c *Config) (*DB, error) {
 }
 
 func (d *DB) Close() {
-	for _, p := range []*pgxpool.Pool{d.API, d.Admin, d.Reader, d.Sys} {
+	for _, p := range []*pgxpool.Pool{d.API, d.Admin, d.Reader, d.Remove, d.Sys} {
 		if p != nil {
 			p.Close()
 		}
@@ -158,6 +159,7 @@ func (d *DB) Reload(ctx context.Context) error {
 }
 
 // syncRealtime puts a trigger on every table in the supabase_realtime publication and removes it from the ones that left.
+// The project does that, not the system role: creating a trigger runs functions in the key of a partitioned table.
 func (d *DB) syncRealtime(ctx context.Context) error {
 	rows, err := d.Sys.Query(ctx, `
 with want as (
@@ -196,7 +198,7 @@ where (w.oid is null) or (h.oid is null and w.pk is not null)`)
 			}
 			q = "create trigger basehive_realtime after insert or update or delete on " + tbl + " for each row execute function realtime.notify(" + strings.Join(args, ", ") + ")"
 		}
-		if _, err := d.Sys.Exec(ctx, q); err != nil {
+		if _, err := d.Admin.Exec(ctx, q); err != nil {
 			return err
 		}
 	}

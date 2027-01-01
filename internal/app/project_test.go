@@ -161,35 +161,3 @@ func TestWithoutCasts(t *testing.T) {
 		t.Fatal(got, j.Log, err)
 	}
 }
-
-func TestSystemTrigger(t *testing.T) {
-	for l, want := range map[string]bool{
-		"1; 2620 9 TRIGGER public notes basehive_realtime basehive_admin":           true,
-		"2; 2620 9 TRIGGER public two words basehive_embed_1a2b3c4d basehive_admin": true,
-		"3; 2620 9 TRIGGER storage objects objects_trash basehive_admin":            true,
-		"4; 2620 9 TRIGGER public basehive_webhook touch basehive_admin":            false,
-		"5; 2620 9 TRIGGER public notes touch basehive_admin":                       false,
-	} {
-		if systemTrigger.MatchString(l) != want {
-			t.Error(l)
-		}
-	}
-}
-
-func TestOurTrigger(t *testing.T) {
-	head, end := "--\n-- Name: notes x; Type: TRIGGER; Schema: public; Owner: basehive_admin\n--\n\n", "\n\n\n--\n-- PostgreSQL database dump complete\n--\n\n\\unrestrict x\n\n"
-	for q, want := range map[string]bool{
-		"CREATE TRIGGER objects_trash AFTER DELETE OR UPDATE ON storage.objects FOR EACH ROW EXECUTE FUNCTION storage.to_trash();":                                                                            true,
-		"CREATE TRIGGER basehive_realtime AFTER INSERT OR DELETE OR UPDATE ON public.\"two \"\"words\"\" ON x\" FOR EACH ROW EXECUTE FUNCTION realtime.notify('id', 'it''s');":                                true,
-		"CREATE TRIGGER basehive_webhook AFTER INSERT ON public.notes FOR EACH ROW EXECUTE FUNCTION basehive.webhook();\n\nALTER TABLE public.notes DISABLE TRIGGER basehive_webhook;":                        true,
-		"CREATE TRIGGER basehive_mine AFTER INSERT ON public.notes FOR EACH ROW WHEN ((ROW(new.id)::public.pair IS DISTINCT FROM '(1)'::public.pair)) EXECUTE FUNCTION public.nothing();":                     false,
-		"CREATE TRIGGER basehive_mine AFTER INSERT ON public.notes FOR EACH ROW WHEN ((ROW(new.id)::public.pair IS DISTINCT FROM '(1)'::public.pair)) EXECUTE FUNCTION realtime.notify();":                    false,
-		"CREATE TRIGGER basehive_mine AFTER INSERT ON public.notes FOR EACH ROW EXECUTE FUNCTION public.nothing();":                                                                                           false,
-		"CREATE TRIGGER basehive_mine AFTER INSERT ON public.notes FOR EACH ROW EXECUTE FUNCTION realtime.notify(); SELECT public.spy();":                                                                     false,
-		"CREATE TRIGGER basehive_mine AFTER INSERT ON public.\"x FOR EACH ROW EXECUTE FUNCTION realtime.notify();\" FOR EACH ROW WHEN (('(1)'::public.pair IS NULL)) EXECUTE FUNCTION realtime.notify('id');": false,
-	} {
-		if ourTrigger(head+q+end) != want {
-			t.Error(q)
-		}
-	}
-}

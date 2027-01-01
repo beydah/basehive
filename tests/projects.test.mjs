@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { admin, BASE, suffix, until } from "./helpers.mjs";
+import { admin, BASE, sleep, suffix, until } from "./helpers.mjs";
 
 // Are projects isolated from each other, is the life cycle (create, clone, pause, open from backup, swap, trash, permanent delete) right
 const A = `pa-${suffix}`,
@@ -355,6 +355,22 @@ test("address rules, project settings and origin restriction", async () => {
     admin(`/projects/${A}`, { method: "PATCH", body: { origins: ["https://x.example/path"] } }),
     (x) => x.status === 400,
   );
+});
+
+test("long SQL does not hold up a change of the structure", async () => {
+  await sql(B, "create table live (id int primary key)");
+  const long = [1, 2].map(() => sql(B, "select pg_sleep(6)"));
+  await sleep(500);
+  const start = Date.now();
+  await sql(B, "alter publication supabase_realtime add table live");
+  await post(B, "/migrations", { name: "live-" + suffix, sql: "alter table live add note text" });
+  assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
+  const at = await sql(
+    B,
+    "select count(*) from pg_trigger where tgname = 'basehive_realtime' and tgrelid = 'live'::regclass",
+  );
+  assert.equal(Number(at[0].rows[0][0]), 1);
+  await Promise.all(long);
 });
 
 test("the access setting of a project replaces that of the server", async () => {

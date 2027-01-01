@@ -188,6 +188,11 @@ where (w.oid is null) or (h.oid is null and w.pk is not null)`)
 	if err != nil {
 		return err
 	}
+	if len(jobs) > 0 { // long SQL may use up the connections: then the next change tries again
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+	}
 	for _, j := range jobs {
 		tbl := rest.Ident(j.s) + "." + rest.Ident(j.t)
 		q := "drop trigger if exists basehive_realtime on " + tbl

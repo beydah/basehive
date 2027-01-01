@@ -579,6 +579,7 @@ func (s *Server) runSQL(ctx context.Context, p *principal, r *http.Request, w ht
 		res, err = execSQL(ctx, conn.Conn(), in.SQL)
 	}
 	if in.Write && err == nil && slices.ContainsFunc(res, func(x sqlResult) bool { return isDDL(x.Command) }) {
+		conn.Release() // the refresh needs a connection of the same small pool
 		s.reloadSchema(ctx)
 	}
 	if in.Write || in.As != "" {
@@ -656,6 +657,7 @@ func (s *Server) migrateUser(ctx context.Context, p *principal, r *http.Request,
 		_, err = conn.Exec(ctx, "commit")
 		return err
 	}()
+	conn.Release() // the refresh needs a connection of the same small pool
 	if status == "applied" {
 		s.reloadSchema(ctx)
 		s.audit(ctx, p.Name, "migration.apply", in.Name, nil, err)

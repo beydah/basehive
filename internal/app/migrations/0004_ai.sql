@@ -110,7 +110,7 @@ grant execute on function basehive.embed(), basehive.webhook(), realtime.notify(
 create or replace function basehive.webhook() returns trigger language plpgsql security definer set search_path = '' as $$
 declare h record; p text;
 begin
-  if pg_catalog.current_setting('basehive.quiet', true) = 'on' then return null; end if;
+  if pg_catalog.current_setting('basehive.quiet', true) = 'on' or tg_table_schema <> 'public' then return null; end if;
   for h in select id from basehive.webhooks where active and table_name = tg_table_name and tg_op = any(events) loop
     p := coalesce(p, pg_catalog.jsonb_build_object('type', tg_op, 'table', tg_table_name, 'schema', tg_table_schema,
       'record', case when tg_op <> 'DELETE' then pg_catalog.to_jsonb(new) end, 'old_record', case when tg_op <> 'INSERT' then pg_catalog.to_jsonb(old) end)::text);

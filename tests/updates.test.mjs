@@ -291,8 +291,8 @@ test("the helper on the host, and the end of an update", { skip: !process.env.BA
   run("", "exec", name, "basehive", "update-done");
   assert.equal((await state()).status, "ok");
 
-  await save({ ...coolify, token });
   answer = () => [200, { deployments: [{ message: "queued" }] }];
+  await save({ ...coolify, token });
   await post("/updates/test");
   await until(async () => (await state()).status === "installing", 5000, "the installer was not called");
   run("", "restart", "-t", "5", name);

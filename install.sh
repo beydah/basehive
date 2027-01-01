@@ -18,7 +18,7 @@ Usage: install.sh [options]
   --dir DIR          folder of the installation (default: ~/basehive)
   --port PORT        port on this machine, reachable only from this machine (default: 8000)
   --domain DOMAIN    turn on HTTPS for this domain; ports 80 and 443 must be reachable
-  --version VERSION  install this version, for example 0.1.0 (default: the latest release)
+  --version VERSION  install this version, for example 0.2.0 (default: the latest release)
   --no-start         write the files, but do not start anything
   --help             show this text
 
@@ -84,7 +84,7 @@ write_env() (
       BASEHIVE_ROOT_PASSWORD=*) line="BASEHIVE_ROOT_PASSWORD=$password" ;;
       BASEHIVE_PORT=*) line="BASEHIVE_PORT=127.0.0.1:$port" ;;
       BASEHIVE_URL=*) if [ -n "$domain" ]; then line="BASEHIVE_URL=https://$domain"; else line="BASEHIVE_URL=http://localhost:$port"; fi ;;
-      '#COMPOSE_PROFILES='*) [ -z "$domain" ] || line="COMPOSE_PROFILES=https" ;;
+      '#COMPOSE_FILE='*) [ -z "$domain" ] || line="COMPOSE_FILE=docker-compose.yml:compose.https.yml" ;;
       '#BASEHIVE_DOMAIN='*) [ -z "$domain" ] || line="BASEHIVE_DOMAIN=$domain" ;;
       '#BASEHIVE_VERSION='*) [ -z "$pinned" ] || line="BASEHIVE_VERSION=$pinned" ;;
     esac
@@ -92,6 +92,19 @@ write_env() (
   done <.env.example.new >.env.new
   mv .env.new .env
 )
+
+# Version 0.1 left HTTPS to a Caddy container; now BaseHive does it itself. Caddy has to go first: it holds ports 80 and 443.
+leave_caddy() {
+  [ "$(setting COMPOSE_PROFILES)" = https ] && grep -q '^  caddy:' docker-compose.yml || return 0
+  say "HTTPS moves from Caddy into BaseHive. The previous .env is kept as .env.old"
+  if [ -n "$start" ]; then docker compose rm -sf caddy >/dev/null 2>&1 || true; fi
+  (
+    umask 077
+    cp .env .env.old
+    sed 's/^COMPOSE_PROFILES=https.*/COMPOSE_FILE=docker-compose.yml:compose.https.yml/' .env.old >.env.new
+    mv .env.new .env
+  )
+}
 
 # local_address: where this machine reaches BaseHive, from BASEHIVE_PORT ("8000", "127.0.0.1:8000", "0.0.0.0:8000")
 local_address() {
@@ -147,7 +160,7 @@ main() {
   esac
   case $version in
     latest) version='' ;;
-    *[!A-Za-z0-9._-]*) die "--version must look like 0.1.0" ;;
+    *[!A-Za-z0-9._-]*) die "--version must look like 0.2.0" ;;
   esac
 
   command -v curl >/dev/null 2>&1 || die "curl is not installed"
@@ -183,17 +196,19 @@ If it lives in another folder, name it with --dir. If you moved the server, put 
 
   if [ -n "$fresh" ]; then say "Installing BaseHive ${version:-from $source_dir} in $dir"; else say "Upgrading BaseHive to ${version:-the files in $source_dir} in $dir"; fi
   get docker-compose.yml
+  get compose.https.yml
   get .env.example
   if [ -f docker-compose.yml ] && [ "$(cat docker-compose.yml)" != "$(cat docker-compose.yml.new)" ]; then
     cp docker-compose.yml docker-compose.yml.old
     say "The previous docker-compose.yml is kept as docker-compose.yml.old"
   fi
-  [ -z "$fresh" ] || write_env
+  if [ -n "$fresh" ]; then write_env; else leave_caddy; fi
+  mv compose.https.yml.new compose.https.yml
   mv docker-compose.yml.new docker-compose.yml
   mv .env.example.new .env.example
 
   if [ -z "$start" ]; then
-    say "The files are ready. Start with: cd $dir && docker compose up -d"
+    say "The files are ready. Start with: cd $dir && docker compose up -d --remove-orphans"
     exit 0
   fi
 
@@ -216,7 +231,7 @@ If it lives in another folder, name it with --dir. If you moved the server, put 
   say ''
   if [ -n "$(setting BASEHIVE_DOMAIN)" ] && ! wait_for "$address" 60; then
     say "HTTPS does not answer yet. The domain must point to this server and ports 80 and 443 must be open."
-    say "Look at: cd $dir && docker compose logs caddy"
+    say "Look at: cd $dir && docker compose logs basehive"
     say ''
   fi
   say "Keep a copy of $dir/.env in a safe place: BASEHIVE_SECRET is needed to open encrypted backups."

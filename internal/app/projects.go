@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"golang.org/x/text/unicode/norm"
 	"log/slog"
 	"net/http"
 	"os"
@@ -132,17 +131,53 @@ func (h *Hub) countActive(branch bool) int {
 	return n
 }
 
-// letters that have no accent to strip
-var slugMap = strings.NewReplacer("ı", "i", "ß", "ss", "ø", "o", "ł", "l", "đ", "d", "æ", "ae", "œ", "oe", "þ", "th", "ð", "d")
+// Latin letters with accents, by the letter that stays. The last ones have no accent to strip, they are spelled out.
+var accents = map[string]string{
+	"a": "àáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ",
+	"b": "ḃḅḇ",
+	"c": "çćĉċčḉ",
+	"d": "ďḋḍḏḑḓ",
+	"e": "èéêëēĕėęěȅȇȩḕḗḙḛḝẹẻẽếềểễệ",
+	"f": "ḟ",
+	"g": "ĝğġģǧǵḡ",
+	"h": "ĥȟḣḥḧḩḫẖ",
+	"i": "ìíîïĩīĭįǐȉȋḭḯỉị",
+	"j": "ĵǰ",
+	"k": "ķǩḱḳḵ",
+	"l": "ĺļľḷḹḻḽ",
+	"m": "ḿṁṃ",
+	"n": "ñńņňǹṅṇṉṋ",
+	"o": "òóôõöōŏőơǒǫǭȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợ",
+	"p": "ṕṗ",
+	"r": "ŕŗřȑȓṙṛṝṟ",
+	"s": "śŝşšșṡṣṥṧṩ",
+	"t": "ţťțṫṭṯṱẗ",
+	"u": "ùúûüũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự",
+	"v": "ṽṿ",
+	"w": "ŵẁẃẅẇẉẘ",
+	"x": "ẋẍ",
+	"y": "ýÿŷȳẏẙỳỵỷỹ",
+	"z": "źżžẑẓẕ",
+}
+
+var unaccent = sync.OnceValue(func() *strings.Replacer {
+	pairs := []string{"ı", "i", "ß", "ss", "ø", "o", "ł", "l", "đ", "d", "æ", "ae", "œ", "oe", "þ", "th", "ð", "d"}
+	for to, from := range accents {
+		for _, c := range from {
+			pairs = append(pairs, string(c), to)
+		}
+	}
+	return strings.NewReplacer(pairs...)
+})
 
 // foldName lowers the text and strips accents: "Crème" becomes "creme".
 func foldName(s string) string {
-	return slugMap.Replace(strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
+	return unaccent().Replace(strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) { // an accent written as a character of its own
 			return -1
 		}
 		return r
-	}, norm.NFD.String(strings.ToLower(s))))
+	}, strings.ToLower(s)))
 }
 
 func slugify(s string) string {

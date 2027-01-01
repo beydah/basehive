@@ -563,15 +563,20 @@ export async function sql(ctx) {
   }
   async function suggestIndex() {
     const r = await api.post("/advisor/index", { sql: selectedSql()[0] });
-    if (r.errors?.length) throw new Error(serverText(r.errors[0]));
     await dialog(
       msg("Index suggestion"),
-      r.index_statements.length
+      r.suggestions.length
         ? [
-            h("p", {}, msg("The estimated cost drops from {0} to {1}.", r.total_cost_before, r.total_cost_after)),
-            codeBlock(r.index_statements.map((x) => x + ";").join("\n"), "sql"),
+            ...r.suggestions.map((x) =>
+              h(
+                "p",
+                {},
+                msg("The query reads about {0} rows of {1} to find about {2}.", formatNumber(x.reads), x.table, formatNumber(x.finds)),
+              ),
+            ),
+            codeBlock(r.suggestions.map((x) => x.sql + ";").join("\n"), "sql"),
           ]
-        : h("p", {}, msg("This query does not need a new index. Only single-column indexes are tried.")),
+        : h("p", {}, msg("This query does not need a new index.")),
       { cls: "warn" },
     );
   }

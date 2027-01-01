@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/acme"
 )
 
 type Config struct {
@@ -27,6 +29,8 @@ type Config struct {
 	DBPort       string
 	DataDir      string
 	Listen       string
+	Domain       string   // serve HTTPS for this name with a certificate of our own
+	ACME         string   // certificate authority
 	Origins      []string // allowed origins for the API outside the panel; empty: any (an API key is needed anyway)
 	MaxUpload    int64
 	MaxBody      int64
@@ -79,6 +83,7 @@ func LoadConfig() (*Config, error) {
 		Secret: env("SECRET", ""), RootUser: env("ROOT_USER", ""), RootPassword: os.Getenv("BASEHIVE_ROOT_PASSWORD"),
 		URL: strings.TrimRight(env("URL", "http://localhost:8000"), "/"), DBHost: env("DB_HOST", "basehive-db"), DBPort: env("DB_PORT", "5432"),
 		DataDir: env("DATA_DIR", "/data"), Listen: env("LISTEN", ":8000"),
+		Domain: strings.ToLower(env("HTTPS_DOMAIN", "")), ACME: env("ACME_URL", acme.LetsEncryptURL),
 		MaxUpload: int64(envInt("MAX_UPLOAD_MB", 50)) << 20, MaxBody: int64(envInt("MAX_BODY_MB", 10)) << 20, MaxRows: envInt("MAX_ROWS", 1000),
 		BackupHour: envInt("BACKUP_HOUR", 3), BackupKeep: envInt("BACKUP_KEEP", 7), AccessReset: env("ACCESS_RESET", "") == "1", AccessFirst: firstAccess(env("ACCESS_DEFAULT", "")),
 		Database: "basehive_control", MaxProjects: envInt("MAX_PROJECTS", 10), IdleAfter: time.Duration(max(envInt("IDLE_MINUTES", 10), 1)) * time.Minute, TrashDays: max(envInt("TRASH_DAYS", 7), 1),
@@ -97,6 +102,8 @@ func LoadConfig() (*Config, error) {
 	}
 	if u, err := url.Parse(c.URL); err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
 		e = append(e, "BASEHIVE_URL must be a valid address")
+	} else if c.Domain != "" && c.URL != "https://"+c.Domain {
+		e = append(e, "BASEHIVE_URL must be https://"+c.Domain+" when HTTPS is on for this domain")
 	}
 	loc, err := time.LoadLocation(env("TZ", "UTC"))
 	if err != nil {

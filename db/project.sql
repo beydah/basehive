@@ -24,7 +24,6 @@ revoke all on schema basehive from public;
 create extension if not exists pgcrypto schema extensions;
 create extension if not exists "uuid-ossp" schema extensions;
 create extension if not exists pg_stat_statements schema extensions;
-create extension if not exists hypopg schema extensions;
 set role basehive_admin;
 create extension if not exists vector schema extensions;
 reset role;
@@ -37,10 +36,9 @@ revoke execute on function extensions.pg_stat_statements(boolean), extensions.pg
 grant select on extensions.pg_stat_statements to basehive_system;
 grant execute on function extensions.pg_stat_statements(boolean) to basehive_system;
 
--- index_advisor (supabase/index_advisor, PostgreSQL license)
-set search_path = extensions;
-\i /basehive/index_advisor.sql
-reset search_path;
+-- Version 0.1 used these for index suggestions
+drop function if exists extensions.index_advisor(text);
+drop extension if exists hypopg;
 
 -- Default privileges: new tables are open to the API roles, but row level security is turned on automatically,
 -- so nobody sees a row until a policy is written. anon never gets write access.

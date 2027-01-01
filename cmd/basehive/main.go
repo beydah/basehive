@@ -6,10 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -17,14 +20,14 @@ import (
 )
 
 func main() {
-	cmd, log := "serve", os.Stdout
+	cmd, out := "serve", os.Stdout
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
 	if cmd != "serve" {
-		log = os.Stderr // the output of a command must stay clean
+		out = os.Stderr // the output of a command must stay clean
 	}
-	slog.SetDefault(slog.New(slog.NewJSONHandler(log, nil)))
+	slog.SetDefault(slog.New(slog.NewJSONHandler(out, nil)))
 	if cmd == "health" { // container health check
 		c := http.Client{Timeout: 4 * time.Second}
 		r, err := c.Get("http://127.0.0.1:8000/health")
@@ -65,20 +68,51 @@ func serve(ctx context.Context, cfg *app.Config) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Addr: cfg.Listen, Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 64 << 10}
+	server := func(addr string, h http.Handler) *http.Server {
+		return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 64 << 10}
+	}
+	servers := []*http.Server{server(cfg.Listen, h)}
+	if cfg.Domain != "" { // ports 80 and 443 of the machine lead to these two
+		cert, err := app.NewCertificate(cfg.Domain, cfg.ACME, cfg.DataDir)
+		if err != nil {
+			return err
+		}
+		secure := server(":8443", h)
+		secure.TLSConfig = cert.TLS()
+		secure.ErrorLog = log.New(io.Discard, "", 0) // the internet knocks with wrong names and old protocols all day
+		servers = append(servers, server(":8080", cert.Port80()), secure)
+		go cert.Run(ctx)
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		srv.Shutdown(c)
+		var wg sync.WaitGroup
+		for _, s := range servers {
+			wg.Go(func() { s.Shutdown(c) })
+		}
+		wg.Wait()
 		hub.Close()
 	}()
 	slog.Info("basehive is ready", "address", cfg.Listen, "version", app.Version)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	failed := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() {
+			listen := s.ListenAndServe
+			if s.TLSConfig != nil {
+				listen = func() error { return s.ListenAndServeTLS("", "") }
+			}
+			if err := listen(); !errors.Is(err, http.ErrServerClosed) {
+				failed <- err
+			}
+		}()
 	}
-	<-done
-	return nil
+	select {
+	case err := <-failed:
+		return err
+	case <-done:
+		return nil
+	}
 }

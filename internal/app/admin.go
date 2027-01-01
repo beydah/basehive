@@ -755,24 +755,3 @@ func (s *Server) addPolicy(ctx context.Context, p *principal, r *http.Request, w
 	s.audit(ctx, p.Name, "policy.create", in.Table, map[string]string{"template": in.Preset}, err)
 	return map[string]any{"sql": sql, "applied": err == nil}, err
 }
-
-// indexAdvice compares the cost of a query with hypothetical indexes (hypopg); it never runs the query.
-func (s *Server) indexAdvice(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
-	in, err := body[struct{ SQL string }](w, r, 256<<10)
-	if err != nil {
-		return nil, err
-	}
-	q := strings.TrimRight(strings.TrimSpace(in.SQL), "; \n\t")
-	if u := strings.ToLower(q); !strings.HasPrefix(u, "select") && !strings.HasPrefix(u, "with") || strings.Contains(q, ";") {
-		return nil, &httpError{400, "select_only", "Index suggestions work for a single SELECT query only"}
-	}
-	conn, err := s.db.Reader.Acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Release()
-	var raw json.RawMessage
-	// Simple protocol: the function uses "prepare/execute" inside
-	err = conn.QueryRow(ctx, "select to_json(x) from extensions.index_advisor($1) x", pgx.QueryExecModeSimpleProtocol, q).Scan(&raw)
-	return raw, err
-}

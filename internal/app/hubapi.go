@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"runtime"
@@ -10,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const adminBase = "/admin/v1"
@@ -92,26 +96,40 @@ func (h *Hub) adminRoutes(m *http.ServeMux) {
 	on("GET /server", "server", h.serverOverview)
 	on("GET /settings", "server", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
 		c := clientFrom(ctx)
-		return map[string]any{"access": h.access.Load(), "access_reset": h.cfg.AccessReset, "tunnel": h.tunnel.status(), "your_ip": c.IP.String(),
-			"via": []string{"direct", "proxy", "tunnel", "external"}[c.Via], "url": h.cfg.URL, "max_rows": h.cfg.MaxRows, "max_upload_mb": h.cfg.MaxUpload >> 20,
+		return map[string]any{"access": h.access.Load(), "access_reset": h.cfg.AccessReset, "your_ip": c.IP.String(),
+			"via": []string{"direct", "proxy", "external"}[c.Via], "url": h.cfg.URL, "max_rows": h.cfg.MaxRows, "max_upload_mb": h.cfg.MaxUpload >> 20,
 			"backup_hour": h.cfg.BackupHour, "backup_keep": h.cfg.BackupKeep, "max_projects": h.cfg.MaxProjects, "idle_minutes": int(h.cfg.IdleAfter.Minutes()), "trash_days": h.cfg.TrashDays}, nil
 	})
 	on("PUT /settings/access", "server", h.putAccess)
-	on("PUT /settings/tunnel", "server", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
-		in, err := body[struct {
-			Enabled bool
-			Token   string
-		}](w, r, 8<<10)
-		if err != nil {
-			return nil, err
-		}
-		err = h.setTunnel(ctx, in.Enabled, strings.TrimSpace(in.Token))
-		h.auditAs(ctx, nil, p.Name, "settings.tunnel", map[bool]string{true: "on", false: "off"}[in.Enabled], nil, err)
-		return h.tunnel.status(), err
-	})
 }
 
 func (h *Hub) guide() string { return strings.ReplaceAll(guideMD, "{{URL}}", h.cfg.URL) }
+
+func (h *Hub) loadAccess(ctx context.Context) error {
+	h.loadingAccess.Lock()
+	defer h.loadingAccess.Unlock()
+	a := &Access{Panel: h.cfg.AccessFirst, API: h.cfg.AccessFirst}
+	if h.cfg.AccessReset { // for an administrator locked out of the panel: BASEHIVE_ACCESS_RESET=1
+		a = &Access{Panel: AccessRule{Mode: "all", IPs: []string{}}, API: AccessRule{Mode: "all", IPs: []string{}}}
+		slog.Warn("BASEHIVE_ACCESS_RESET is on: access is open from anywhere")
+	} else {
+		var raw []byte
+		err := h.db.QueryRow(ctx, "select value from settings where key = 'access'").Scan(&raw)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			if err := json.Unmarshal(raw, a); err != nil {
+				return err
+			}
+		}
+	}
+	if err := errors.Join(a.Panel.compile(), a.API.compile()); err != nil {
+		return err
+	}
+	h.access.Store(a)
+	return nil
+}
 
 func (h *Hub) putAccess(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
 	in, err := body[Access](w, r, 64<<10)
@@ -129,9 +147,6 @@ func (h *Hub) putAccess(ctx context.Context, p *principal, r *http.Request, w ht
 	c := clientFrom(ctx)
 	if !in.Panel.Allows(c) && r.URL.Query().Get("force") != "1" {
 		return nil, &httpError{409, "would_lock_out", "This setting would lock you (" + c.IP.String() + ") out of the panel. If you are sure, confirm and try again."}
-	}
-	if h.tunnel.status()["connected"] != true && (in.Panel.Mode == "tunnel" || in.API.Mode == "tunnel") {
-		return nil, &httpError{409, "tunnel_not_ready", "The tunnel is not connected. Set it up and wait until it connects."}
 	}
 	ctx, stop := settled(ctx)
 	defer stop()
@@ -212,5 +227,5 @@ func (h *Hub) serverOverview(ctx context.Context, p *principal, r *http.Request,
 	slices.Sort(awake)
 	return map[string]any{"db": db, "app": map[string]any{"version": Version, "uptime_s": int(time.Since(h.started).Seconds()), "heap_bytes": ms.HeapAlloc,
 		"container_bytes": readInt("/sys/fs/cgroup/memory.current"), "container_limit": readInt("/sys/fs/cgroup/memory.max"), "goroutines": runtime.NumGoroutine(), "disk_free": diskFree(h.cfg.DataDir)},
-		"requests": map[string]int64{"hour": n, "errors": e, "avg_ms": avg}, "awake": awake, "tunnel": h.tunnel.status()}, nil
+		"requests": map[string]int64{"hour": n, "errors": e, "avg_ms": avg}, "awake": awake}, nil
 }

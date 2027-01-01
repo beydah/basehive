@@ -1,5 +1,6 @@
 # BaseHive with the published images. To build from source instead:
 #   docker compose -f docker-compose.yml -f compose.build.yml up -d --build
+# With your own domain and automatic HTTPS: see compose.https.yml
 # The database port is not published anywhere on purpose.
 name: basehive
 
@@ -47,19 +48,6 @@ services:
     stop_grace_period: 60s
     logging: *log
 
-  # HTTPS with automatic certificates: set COMPOSE_PROFILES=https and BASEHIVE_DOMAIN in .env
-  caddy:
-    image: caddy:2.11-alpine
-    profiles: [https]
-    restart: unless-stopped
-    command: caddy reverse-proxy --from ${BASEHIVE_DOMAIN:-localhost} --to basehive:8000
-    ports: ["80:80", "443:443", "443:443/udp"]
-    volumes:
-      - caddy:/data
-    mem_limit: 128m
-    logging: *log
-
 volumes:
   pg:
   data:
-  caddy:

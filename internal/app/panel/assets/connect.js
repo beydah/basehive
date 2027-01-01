@@ -40,7 +40,7 @@ export const SCOPES = [
 export const GLOBAL_SCOPES = [
   ["projects", msg("Projects"), msg("create, copy and delete projects")],
   ["members", msg("Team"), msg("manage team members")],
-  ["server", msg("Server"), msg("access, tunnel, agent keys")],
+  ["server", msg("Server"), msg("access, agent keys")],
 ];
 const KINDS = {
   publishable: [msg("Publishable"), "info", msg("For the browser side of your app. Sees only what policies allow.")],

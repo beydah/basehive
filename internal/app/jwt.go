@@ -217,7 +217,7 @@ func newUUID() string {
 
 func hashToken(t string) []byte { h := sha256.Sum256([]byte(t)); return h[:] }
 
-// seal/open: AES-256-GCM for secrets kept in the database (tunnel token).
+// seal/open: AES-256-GCM for secrets kept in the database (for example the keys of the backup bucket).
 func seal(secret, label string, plain []byte) ([]byte, error) {
 	b, err := aes.NewCipher(derive(secret, "enc:"+label))
 	if err != nil {

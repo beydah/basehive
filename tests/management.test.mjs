@@ -117,8 +117,15 @@ test("vector search and index advice", async () => {
   await waitForTable(s, t);
   assert.deepEqual((await s.rpc(`search_${suffix}`, { q: "[42,1,0]", n: 1 })).data, [{ id: 42, distance: 0 }]);
   const o = await post("/advisor/index", { sql: `select * from ${t} where kind = 5` });
-  assert.match(o.index_statements[0], /\(kind\)/);
-  assert.ok(o.total_cost_after < o.total_cost_before);
+  assert.deepEqual(o.suggestions, [
+    { sql: `create index on public.${t} (kind)`, table: t, reads: 20000, finds: 40 },
+  ]);
+  const near = (op) => `select id from ${t} order by v ${op} '[1,2,3]' limit 5`;
+  assert.match((await post("/advisor/index", { sql: near("<=>") })).suggestions[0].sql, /using hnsw \(v vector_cosine_ops\)$/);
+  for (const x of [near("<->"), `select * from ${t}`, `select * from ${t} where id = 5`, `select * from ${t} where kind = $1 or id = $2`])
+    assert.deepEqual((await post("/advisor/index", { sql: x })).suggestions, [], x);
+  await sql(o.suggestions[0].sql);
+  assert.deepEqual((await post("/advisor/index", { sql: `select * from ${t} where kind = 5` })).suggestions, []);
 });
 
 test("the advisor finds the gap; it leaves the list once fixed", async () => {
@@ -171,5 +178,5 @@ test("overview and settings can be read; an invalid access setting is refused", 
   await assert.rejects(ag("/settings"), (x) => x.status === 403, "a project-bound agent cannot see server settings");
   const set = (b) => admin("/settings/access", { method: "PUT", body: b });
   await assert.rejects(set({ panel: { mode: "allowlist", ips: [] }, api: { mode: "all" } }), (x) => x.status === 400);
-  await assert.rejects(set({ panel: { mode: "tunnel" }, api: { mode: "all" } }), (x) => x.status === 409);
+  await assert.rejects(set({ panel: { mode: "tunnel" }, api: { mode: "all" } }), (x) => x.status === 400);
 });

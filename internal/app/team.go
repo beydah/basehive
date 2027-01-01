@@ -26,7 +26,7 @@ var roleScopes = map[string][]string{
 	"viewer":    {"read"},
 }
 
-// Permissions above projects: projects (create, delete), server (access, tunnel), members (team). The last two are never given to agents.
+// Permissions above projects: projects (create, delete), server (access), members (team). The last two are never given to agents.
 var globalScopes = []string{"projects", "server", "members"}
 
 type principal struct {
@@ -145,7 +145,7 @@ func (h *Hub) cookieName(r *http.Request) string {
 }
 
 func https(r *http.Request) bool {
-	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" || clientFrom(r.Context()).Via == viaTunnel
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 }
 
 // sameOrigin: a browser request may only come from our own address.

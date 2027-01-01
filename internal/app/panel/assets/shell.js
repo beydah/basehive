@@ -120,9 +120,9 @@ const SEARCH_WORDS = {
   "api/keys": msg("token secret publishable"),
   "settings/signin": msg("login google github smtp password reset"),
   "settings/limits": "cors origin",
-  "settings/access": msg("ip allow list tunnel"),
+  "settings/access": msg("ip allow list"),
   "advisor/queries": msg("performance index"),
-  server: msg("off-site bucket s3 tunnel access version"),
+  server: msg("off-site bucket s3 access version"),
   team: msg("members invite role"),
 };
 

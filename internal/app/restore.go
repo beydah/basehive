@@ -52,6 +52,9 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 	}
 	defer adm.Close()
 	for _, x := range extra.Extensions {
+		if x.Name == "hypopg" { // came with version 0.1 and holds no data
+			continue
+		}
 		if err := placeExtension(ctx, adm, x.Name, x.Schema); err != nil {
 			return err
 		}

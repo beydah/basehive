@@ -23,7 +23,7 @@ import (
 //go:embed control/*.sql
 var controlFS embed.FS
 
-// Hub is the management layer: projects, team, sessions, access, tunnel, backup scheduler. Every project has its own Server;
+// Hub is the management layer: projects, team, sessions, access, backup scheduler. Every project has its own Server;
 // it opens on the first request and closes when idle (sleep). Project data never lives in the database of the hub.
 type Hub struct {
 	cfg                            *Config
@@ -35,7 +35,6 @@ type Hub struct {
 	agents                         agentRing
 	access                         atomic.Pointer[Access]
 	loadingAccess, loadingProjects sync.Mutex
-	tunnel                         *Tunnel
 	jobs                           jobBook
 	cron                           cronBook
 	backup                         backupState
@@ -320,7 +319,7 @@ func NewHub(ctx context.Context, cfg *Config) (*Hub, http.Handler, error) {
 		return nil, nil, err
 	}
 	h := &Hub{cfg: cfg, db: db, ctx: ctx, byRef: map[string]*slot{}, hashSlots: make(chan struct{}, 2), apiSlots: make(chan struct{}, 48), started: time.Now(),
-		limAdmin: NewLimiter(5, 15*time.Minute), limInvite: NewLimiter(20, 15*time.Minute), tunnel: &Tunnel{port: portOf(cfg.Listen)}, backup: backupState{make(chan struct{}, 1)}, offsiteWake: make(chan struct{}, 1)}
+		limAdmin: NewLimiter(5, 15*time.Minute), limInvite: NewLimiter(20, 15*time.Minute), backup: backupState{make(chan struct{}, 1)}, offsiteWake: make(chan struct{}, 1)}
 	if err := waitDB(ctx, db); err != nil {
 		return nil, nil, err
 	}
@@ -345,9 +344,6 @@ func NewHub(ctx context.Context, cfg *Config) (*Hub, http.Handler, error) {
 	go h.housekeeping(ctx)
 	go h.cronLoop(ctx)
 	go h.warmUp(ctx)
-	if err := h.startTunnel(ctx); err != nil {
-		slog.Warn("tunnel could not be started", "error", err)
-	}
 	return h, h.routes(), nil
 }
 
@@ -391,7 +387,6 @@ func waitDB(ctx context.Context, p *pgxpool.Pool) error {
 
 // close shuts down all projects (graceful shutdown).
 func (h *Hub) Close() {
-	h.tunnel.stop()
 	var wg sync.WaitGroup
 	for _, x := range h.slots() {
 		x.mu.Lock()

@@ -285,7 +285,6 @@ export const ACCESS_MODES = [
   ["all", msg("Anywhere")],
   ["allowlist", msg("Allowed IPs")],
   ["internal", msg("Internal only")],
-  ["tunnel", msg("Tunnel")],
 ];
 /** Access rule field. get() returns {mode, ips}, or null when the default option is picked. */
 export function accessField(policy, yourIp, defaultOption) {
@@ -425,7 +424,6 @@ const ACTIONS = {
   "key.create": msg("Key created"),
   "key.revoke": msg("Key revoked"),
   "settings.access": msg("Access settings changed"),
-  "settings.tunnel": msg("Tunnel settings changed"),
   "settings.sign_in": msg("Sign-in settings changed"),
   "settings.offsite": msg("Off-site backup settings changed"),
   "member.add": msg("Member added"),

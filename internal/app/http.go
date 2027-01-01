@@ -56,8 +56,7 @@ type via int
 const (
 	viaDirect   via = iota // inside the server: no proxy header, private address
 	viaProxy               // through a reverse proxy
-	viaTunnel              // cloudflared in the same container
-	viaExternal            // no proxy, public address
+	viaExternal            // straight from outside
 )
 
 type client struct {
@@ -65,7 +64,7 @@ type client struct {
 	Via via
 }
 
-// clientOf trusts the header only when the peer is trusted (private network or the same container).
+// clientOf trusts the header only when the peer is trusted (private network).
 // The proxy drops an X-Forwarded-For sent from outside and writes the address it sees, so the rightmost value is used.
 func clientOf(r *http.Request) client {
 	ap, err := netip.ParseAddrPort(r.RemoteAddr)
@@ -83,11 +82,8 @@ func clientOf(r *http.Request) client {
 		return a.Unmap(), err == nil
 	}
 	forwarded := r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-Ip") != "" || r.Header.Get("X-Forwarded-Host") != ""
-	if peer.IsLoopback() && r.Header.Get("Cf-Connecting-Ip") != "" {
-		a, _ := last("Cf-Connecting-Ip")
-		return client{a, viaTunnel}
-	}
-	if !peer.IsPrivate() && !peer.IsLoopback() {
+	// Our own HTTPS port faces the internet. Docker may show its gateway instead of the visitor there: a private address is no proof of being inside.
+	if r.TLS != nil || !peer.IsPrivate() && !peer.IsLoopback() {
 		return client{peer, viaExternal}
 	}
 	if !forwarded {
@@ -98,7 +94,7 @@ func clientOf(r *http.Request) client {
 }
 
 type AccessRule struct {
-	Mode string   `json:"mode"` // all | allowlist | internal | tunnel
+	Mode string   `json:"mode"` // all | allowlist | internal
 	IPs  []string `json:"ips"`
 	nets []netip.Prefix
 }
@@ -110,9 +106,9 @@ type Access struct {
 
 func (a *AccessRule) compile() error {
 	switch a.Mode {
-	case "all", "allowlist", "internal", "tunnel":
+	case "all", "allowlist", "internal":
 	default:
-		return errors.New("the access mode must be all, allowlist, internal or tunnel")
+		return errors.New("the access mode must be all, allowlist or internal")
 	}
 	a.nets = nil
 	for _, s := range a.IPs {
@@ -141,8 +137,6 @@ func (a *AccessRule) Allows(c client) bool {
 	switch a.Mode {
 	case "internal":
 		return c.Via == viaDirect
-	case "tunnel":
-		return c.Via == viaTunnel || c.Via == viaDirect
 	case "allowlist":
 		if c.Via == viaDirect {
 			return true

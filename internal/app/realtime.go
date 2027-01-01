@@ -13,9 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/beydah/basehive/internal/rest"
+	"github.com/beydah/basehive/internal/ws"
 )
 
 // Realtime: the table trigger sends only the kind of change and the primary key with NOTIFY.
@@ -53,7 +52,7 @@ type rtChannel struct {
 }
 
 type rtConn struct {
-	ws     *websocket.Conn
+	ws     *ws.Conn
 	hub    *Realtime
 	qmu    sync.Mutex
 	queue  []rtFrame
@@ -162,9 +161,9 @@ type rtMsg struct {
 	Payload json.RawMessage `json:"payload"`
 }
 
-func (c *rtConn) decode(t websocket.MessageType, b []byte) (*rtMsg, error) {
+func (c *rtConn) decode(binary bool, b []byte) (*rtMsg, error) {
 	bad := errors.New("unreadable message")
-	if t == websocket.MessageBinary { // supabase-js 2.0.0 format: user broadcasts arrive in binary frames
+	if binary { // supabase-js 2.0.0 format: user broadcasts arrive in binary frames
 		if len(b) < 7 || b[0] != 3 {
 			return nil, bad
 		}
@@ -258,7 +257,6 @@ func (c *rtConn) writeLoop(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			c.ws.Close(websocket.StatusGoingAway, "")
 			return
 		case <-c.wake:
 		}
@@ -267,19 +265,16 @@ func (c *rtConn) writeLoop(ctx context.Context) {
 		c.queue = nil
 		c.qmu.Unlock()
 		for i, f := range q {
-			t := websocket.MessageText
-			if f.bin {
-				t = websocket.MessageBinary
-			}
-			wc, done := context.WithTimeout(ctx, 10*time.Second)
-			err := c.ws.Write(wc, t, f.data)
-			done()
-			if err != nil {
+			if c.ws.Write(f.bin, f.data, 10*time.Second) != nil {
 				c.cancel()
 				return
 			}
 			c.sent(int64(len(f.data)))
 			q[i].data = nil
+		}
+		if c.ws.Flush() != nil {
+			c.cancel()
+			return
 		}
 	}
 }
@@ -319,13 +314,13 @@ func (h *Realtime) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Origins were checked above; no cookies are used, so a connection from another site carries no rights
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled})
+	conn, err := ws.Accept(w, r, rtMaxMsg)
 	if err != nil {
 		return
 	}
-	ws.SetReadLimit(rtMaxMsg)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
-	c := &rtConn{ws: ws, hub: h, wake: make(chan struct{}, 1), cancel: cancel, v2: q.Get("vsn") == "2.0.0", key: key, chans: map[string]*rtChannel{}}
+	context.AfterFunc(ctx, func() { conn.Close(ws.GoingAway, "") }) // also ends a read or a write that is waiting
+	c := &rtConn{ws: conn, hub: h, wake: make(chan struct{}, 1), cancel: cancel, v2: q.Get("vsn") == "2.0.0", key: key, chans: map[string]*rtChannel{}}
 	h.mu.Lock()
 	h.conns[c] = true
 	if h.closed { // the project closed in the meantime: the client reconnects
@@ -340,14 +335,12 @@ func (h *Realtime) serve(w http.ResponseWriter, r *http.Request) {
 			h.untrack(ch)
 		}
 		h.mu.Unlock()
-		ws.CloseNow()
+		conn.Finish()
 	}()
 	go c.writeLoop(ctx)
 	tokens, last := 100.0, time.Now() // 50 messages per second, bursts up to 100
 	for {
-		rc, done := context.WithTimeout(ctx, 90*time.Second) // clients send a heartbeat every 25 s
-		t, b, err := ws.Read(rc)
-		done()
+		binary, b, err := conn.Read(90 * time.Second) // clients send a heartbeat every 25 s
 		if err != nil {
 			return
 		}
@@ -355,10 +348,10 @@ func (h *Realtime) serve(w http.ResponseWriter, r *http.Request) {
 		tokens = min(100, tokens+now.Sub(last).Seconds()*50)
 		last = now
 		if tokens--; tokens < 0 {
-			ws.Close(websocket.StatusPolicyViolation, "rate limit")
+			conn.Close(ws.PolicyViolation, "rate limit")
 			return
 		}
-		m, err := c.decode(t, b)
+		m, err := c.decode(binary, b)
 		if err != nil {
 			continue
 		}

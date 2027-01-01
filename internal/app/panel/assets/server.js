@@ -327,7 +327,6 @@ export async function server(c) {
       api("/settings"),
       c.me.admin && offsiteSection(c),
     ]),
-    tunnel = settings.tunnel,
     ratioBar = (used, total) =>
       h(
         "div.meter.wide",
@@ -341,11 +340,7 @@ export async function server(c) {
       h("div.tile", {}, h("span.eyebrow", {}, name), h("strong", {}, value), extra, h("span.mute", {}, sub)),
     memoryLimit = status.app.container_limit > 0 && status.app.container_limit < 1e12 ? status.app.container_limit : 0;
   const panelAccess = accessField(settings.access.panel, settings.your_ip),
-    apiAccess = accessField(settings.access.api, settings.your_ip),
-    tokenInput = textInput({
-      type: "password",
-      placeholder: msg("The token from Cloudflare"),
-    });
+    apiAccess = accessField(settings.access.api, settings.your_ip);
   const saveAccess = async () => {
     const access = { panel: panelAccess.get(), api: apiAccess.get() };
     if (
@@ -451,65 +446,6 @@ export async function server(c) {
           {},
           h("span.mute", {}, msg("The database port is never opened to the internet, whatever you choose here.")),
           h("span.push", {}, button(msg("Save access"), saveAccess, "primary")),
-        ),
-      ),
-    ),
-    h(
-      "section.stack.tight",
-      {},
-      h(
-        "h2.row",
-        {},
-        msg("Tunnel"),
-        tunnel.connected
-          ? badge(msg("connected"), "good")
-          : tunnel.running
-            ? badge(msg("connecting"), "warn")
-            : badge(msg("off")),
-      ),
-      h(
-        "div.settings-card",
-        {},
-        tunnel.error && h("div.notice.bad", {}, serverText(tunnel.error)),
-        settingRow(
-          "Cloudflare Tunnel",
-          h(
-            "span",
-            {},
-            (() => {
-              // the address is shown as code in the middle of one translatable sentence
-              const [before, after] = msg(
-                "Gives access from outside without opening a port on the server. In the Cloudflare Zero Trust dashboard create a tunnel under Networks > Tunnels, set the service address to {0} and paste the token here.",
-                "\u0000",
-              ).split("\u0000");
-              return [before, h("code", {}, tunnel.service), after];
-            })(),
-          ),
-          h(
-            "div.stack",
-            {},
-            field(msg("Token"), tokenInput, msg("Stored encrypted. Leave empty to use the saved one.")),
-            h(
-              "div.row",
-              {},
-              button(tunnel.running ? msg("Reconnect") : msg("Start tunnel"), async () => {
-                await api("/settings/tunnel", {
-                  method: "PUT",
-                  body: { enabled: true, token: tokenInput.value },
-                });
-                toast(msg("Starting the tunnel"));
-                setTimeout(() => c.isCurrent() && c.reload(), 4000);
-              }),
-              tunnel.running &&
-                button(msg("Stop tunnel"), async () => {
-                  await api("/settings/tunnel", {
-                    method: "PUT",
-                    body: { enabled: false },
-                  });
-                  c.reload();
-                }),
-            ),
-          ),
         ),
       ),
     ),

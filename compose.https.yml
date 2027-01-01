@@ -1,0 +1,8 @@
+# HTTPS with automatic certificates from Let's Encrypt. Needs two lines in .env:
+#   COMPOSE_FILE=docker-compose.yml:compose.https.yml
+#   BASEHIVE_DOMAIN=db.example.com
+services:
+  basehive:
+    environment:
+      BASEHIVE_HTTPS_DOMAIN: ${BASEHIVE_DOMAIN:?missing in .env}
+    ports: ["80:8080", "443:8443"]

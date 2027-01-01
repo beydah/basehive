@@ -134,7 +134,7 @@ type remembered struct {
 }
 
 // remember stores a memory. A new one about the same topic takes the place of the old one, which stays as history.
-// What an agent concluded by itself never takes the place of something a person said.
+// What an agent concluded or read somewhere never takes the place of something a person said.
 func (s *Server) remember(ctx context.Context, person, agent string, in memoryIn) (out remembered, err error) {
 	if err := in.check(); err != nil {
 		return out, err
@@ -185,7 +185,7 @@ func (s *Server) remember(ctx context.Context, person, agent string, in memoryIn
 				if m.Topic != topic || m.Kind != in.Kind {
 					continue
 				}
-				if in.SaidBy == "agent" && (m.SaidBy == "person" || m.Confirmed) {
+				if in.SaidBy != "person" && (m.SaidBy == "person" || m.Confirmed) {
 					out.Status, out.Similar = "kept", []*memory{m}
 					out.Note = "Not stored: a person said something else about this topic. Ask them, and store it with said_by \"person\" if it has changed."
 					return nil
@@ -228,7 +228,7 @@ func (s *Server) remember(ctx context.Context, person, agent string, in memoryIn
 	return out, err
 }
 
-// correct writes a new version; only the importance, the confirmation and sharing change a memory in place.
+// correct writes a new version; importance, confirmation, sharing and spelling change a memory in place.
 func (s *Server) correct(ctx context.Context, m *memory, in memoryIn, review bool) error {
 	if in.Content == "" {
 		in.Content = m.Content
@@ -261,8 +261,9 @@ func (s *Server) correct(ctx context.Context, m *memory, in memoryIn, review boo
 		if twin {
 			return &httpError{409, "known", "This is already in the memory"}
 		}
-		if in.Content == m.Content {
-			_, err := tx.Exec(ctx, "update basehive.memories set person = $2, kind = $3, topic = $4, importance = $5, confirmed = $6, hash = $7 where id = $1", m.ID, person, in.Kind, *in.Topic, in.Importance, confirmed, hash)
+		if hmac.Equal(s.memoryHash(m.Person, in.Content), s.memoryHash(m.Person, m.Content)) { // the same words, at most written differently
+			_, err := tx.Exec(ctx, `update basehive.memories set person = $2, kind = $3, topic = $4, importance = $5, confirmed = $6, hash = $7,
+				said_by = case when content = $8 then said_by else 'person' end, content = $8 where id = $1`, m.ID, person, in.Kind, *in.Topic, in.Importance, confirmed, hash, in.Content)
 			return err
 		}
 		var id string
@@ -423,7 +424,7 @@ func rank(ms []*memory, query string, question []byte, now time.Time) []*memory 
 			continue
 		}
 		x *= 1 + 0.1*float64(m.Importance-3)
-		if m.SaidBy == "agent" && !m.Confirmed {
+		if m.SaidBy != "person" && !m.Confirmed {
 			x *= 0.9
 		}
 		age := now.Sub(m.CreatedAt).Hours() / 24
@@ -525,7 +526,9 @@ func (s *Server) memoryFunction(w http.ResponseWriter, r *http.Request, id Ident
 		}
 		return s.remember(r.Context(), person, cmp.Or(strings.TrimSpace(in.Agent), "app"), in.memoryIn)
 	case "recall":
-		return s.recall(r.Context(), persons, recallIn{Query: in.Query, Limit: in.Limit, Kinds: in.Kinds, Agent: in.Agent}, true)
+		out, err := s.recall(r.Context(), persons, recallIn{Query: in.Query, Limit: in.Limit, Kinds: in.Kinds, Agent: in.Agent}, true)
+		out.Note = noteFor(id, out.Note)
+		return out, err
 	}
 	return s.forgetIn(r.Context(), person, in.ID, in.All)
 }

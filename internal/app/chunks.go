@@ -160,7 +160,9 @@ func splitSentences(s string) (out []string) {
 			cut = chunkTarget
 		}
 		out = append(out, strings.TrimSpace(string(r[:cut])))
-		r = []rune(strings.TrimLeftFunc(string(r[cut:]), unicode.IsSpace))
+		for r = r[cut:]; len(r) > 0 && unicode.IsSpace(r[0]); {
+			r = r[1:]
+		}
 	}
 	if len(r) > 0 {
 		out = append(out, string(r))

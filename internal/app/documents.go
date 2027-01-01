@@ -233,6 +233,14 @@ func (s *Server) searchDocuments(ctx context.Context, id Identity, in searchIn) 
 	return out, nil
 }
 
+// noteFor hides from the users of an app what the provider or the database said; the owner sees it with the secret key and in the panel.
+func noteFor(id Identity, note string) string {
+	if note == "" || id.Role == "service_role" {
+		return note
+	}
+	return "Searched by words only"
+}
+
 func (s *Server) documentRoutes(h func(pattern, scope string, fn adminFn)) {
 	h("GET /documents", "read", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
 		if !s.hasDocuments() {
@@ -339,7 +347,11 @@ func (s *Server) invoke(w http.ResponseWriter, r *http.Request, id Identity) (an
 		if id.Role == "anon" && s.hasDocuments() && !s.anonReads("chunks") { // nothing would be found: no reason to pay for the question
 			return nil, errSignIn
 		}
-		return s.searchDocuments(ctx, id, in)
+		out, err := s.searchDocuments(ctx, id, in)
+		if out != nil && out["note"] != nil {
+			out["note"] = noteFor(id, out["note"].(string))
+		}
+		return out, err
 	case "add-document":
 		if id.Role == "anon" {
 			return nil, errSignIn

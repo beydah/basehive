@@ -57,6 +57,16 @@ func FuzzChunks(f *testing.F) {
 	})
 }
 
+func TestChunksFast(t *testing.T) {
+	for _, s := range []string{"word ", "x", "Ein Satz. ", "a\n", "| a | b |\n", "```\n"} {
+		start := time.Now()
+		n := len(chunkText("Large", strings.Repeat(s, 2<<20/len(s))))
+		if d := time.Since(start); d > 3*time.Second || n == 0 {
+			t.Errorf("%q: %d parts in %s", s, n, d)
+		}
+	}
+}
+
 func TestSimilar(t *testing.T) {
 	if a, b := wordsOf("Refunds take 14 days"), wordsOf("How long does a refund take?"); overlap(a, b) < 0.25 {
 		t.Errorf("%v %v", a, b)

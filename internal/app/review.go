@@ -35,8 +35,8 @@ func findings(ms []*memory, now time.Time) map[string][]finding {
 		if m.UseCount == 0 && m.Kind != "rule" && now.Sub(m.CreatedAt) > 30*24*time.Hour {
 			out["unused"] = append(out["unused"], finding{"No agent has asked for it in 30 days", []*memory{m}})
 		}
-		if m.SaidBy == "agent" && !m.Confirmed {
-			out["unconfirmed"] = append(out["unconfirmed"], finding{"An agent concluded this; nobody has confirmed it", []*memory{m}})
+		if m.SaidBy != "person" && !m.Confirmed {
+			out["unconfirmed"] = append(out["unconfirmed"], finding{"No person has said or confirmed this", []*memory{m}})
 		}
 	}
 	for _, l := range people {

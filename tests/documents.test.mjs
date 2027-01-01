@@ -28,7 +28,10 @@ after(async () => {
 const settled = () => until(async () => (await get("/ai")).status.waiting === 0, 20000);
 
 test("the provider is asked once before the settings are saved", async () => {
-  assert.equal((await get("/ai")).provider, "", "off by default");
+  const off = await get("/ai");
+  assert.equal(off.provider, "", "off by default");
+  for (const k of ["private_hosts", "presets", "tables", "candidates", "usage"])
+    assert.ok(Array.isArray(off[k]), `the panel expects a list: ${k}`);
   await refused(call("/ai", "PUT", { ...provider.settings, key: "wrong" }), "ai_failed");
   await refused(call("/ai", "PUT", { ...provider.settings, url: "ftp://x" }), "bad_ai");
   assert.equal((await get("/ai")).provider, "");
@@ -111,6 +114,22 @@ test("another model embeds everything again, turning off and on does not", async
   await settled();
   const sent = provider.calls.filter((x) => x.model === "other-model").flatMap((x) => x.input).length;
   assert.ok(sent >= 70, String(sent));
+});
+
+test("a table that refuses its vectors holds up neither the others nor the search", async () => {
+  await sql(`create table small (id int primary key, name text, v extensions.vector(3)); insert into small values (1, 'a parcel');
+    create table picky (id int primary key, name text, v extensions.vector(768), check (v is null or name <> 'no'));
+    insert into picky values (1, 'yes'), (2, 'no'), (3, 'yes as well');`);
+  for (const table of ["small", "picky"]) await post("/ai/tables", { table, columns: ["name"], target: "v" });
+  await sql(`insert into notes (a, b, title) values (300, 'x', 'A parcel for the others')`);
+  await until(async () => (await sql("select embedding is not null from notes where a = 300"))[0][0]);
+  await until(async () => (await sql("select count(v) from picky"))[0][0] == 2);
+  const s = await get("/ai"),
+    of = (name) => s.tables.find((x) => x.table === name);
+  assert.equal(s.status.error, "", "the provider is fine");
+  assert.deepEqual([of("small").failed, of("picky").done], [1, 2]);
+  for (const table of ["small", "picky"]) await call(`/ai/tables/${of(table).id}`, "DELETE");
+  await sql("drop table small, picky");
 });
 
 test("the daily limit stops the worker, not the search by words", async () => {
@@ -198,6 +217,30 @@ test("the policies decide what the app finds and adds", async () => {
   assert.ifError((await person.auth.signInWithPassword(user)).error);
   const search = (c, query) => c.functions.invoke("search", { body: { query } });
   assert.equal((await search(visitor, "parcel")).error.context.status, 401);
+
+  // Somebody who leaves, or a slow answer, does not switch off the search by meaning for everybody
+  provider.delay = 600;
+  const headers = {
+    apikey: key,
+    authorization: `Bearer ${(await person.auth.getSession()).data.session.access_token}`,
+  };
+  await Promise.all(
+    [1, 2, 3].map((i) =>
+      fetch(`${url}/functions/v1/search`, {
+        ...{ method: "POST", headers, body: JSON.stringify({ query: "gone " + i }) },
+        signal: AbortSignal.timeout(250),
+      }).catch(() => {}),
+    ),
+  );
+  provider.delay = 0;
+  const { data: after } = await search(person, "Is the money back soon?");
+  assert.deepEqual([after.mode, after.note], ["both", undefined]);
+  provider.fail = 503;
+  const { data: words } = await search(person, "parcel in an outage");
+  assert.deepEqual([words.mode, words.note], ["words", "Searched by words only"], "no details for users of the app");
+  assert.match((await search(server, "another outage")).data.note, /503/);
+  provider.fail = 0;
+  await post("/ai/retry", {});
   assert.equal((await search(person, "parcel")).data.results[0].heading, "Help > Delivery");
   assert.equal((await search(server, "parcel")).data.results[0].heading, "Help > Delivery");
   assert.equal(

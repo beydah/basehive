@@ -241,6 +241,7 @@ test("requests that arrive during a clone wait and do not fail", async () => {
 test("a new project is opened from a backup and swapped onto the main address", async () => {
   const y = await post(B, "/backups");
   const before = (await p(B, "/schema")).tables.find((x) => x.name === "notes");
+  await admin(`/projects/${B}/ai`, { method: "PUT", body: { provider: "", app_memory: true } });
   await sql(B, "drop table notes");
   const G = `pr-${suffix}`;
   await create("Restored " + suffix, G, { kind: "backup", project: B, backup: y.id });
@@ -269,6 +270,8 @@ test("a new project is opened from a backup and swapped onto the main address", 
   await post(B, "/swap", { with: G, confirm: B });
   const [atB, atG] = [(await admin(`/projects/${B}`)).settings, (await admin(`/projects/${G}`)).settings];
   assert.deepEqual([atB.max_rows, atG.max_rows], [77, 0], "settings stay with the address");
+  const memory = async (ref) => (await admin(`/projects/${ref}/ai`)).app_memory;
+  assert.deepEqual([await memory(B), await memory(G)], [true, false], "the AI settings too");
   assert.deepEqual([atB.access?.mode, atG.access?.mode], ["allowlist", "allowlist"], "neither side opens up");
   await admin(`/projects/${B}`, { method: "PATCH", body: { max_rows: 0, access: null } });
   assert.equal(

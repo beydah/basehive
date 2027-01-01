@@ -25,6 +25,7 @@ type embedder struct {
 	s       *Server
 	wake    chan struct{}
 	pending atomic.Int64 // rows that wait for a provider that is switched on; keeps the project awake
+	slow    atomic.Int64 // questions go without the provider until then (unix ms)
 	cfg     atomic.Pointer[aiConfig]
 	cache   vectorCache
 	writing sync.Mutex // vectors are written and the provider is changed one after the other, so that two models never mix
@@ -143,6 +144,8 @@ func (k *embedder) ask(ctx context.Context, c *aiConfig, texts []string, query b
 	return v, err
 }
 
+const slowProvider = "The provider takes too long to answer"
+
 // question embeds the text of a search. Without a provider, or while it is away, the search goes on with words only; why says the reason.
 func (k *embedder) question(ctx context.Context, text string) (v []float32, why string) {
 	c := k.cfg.Load()
@@ -152,21 +155,30 @@ func (k *embedder) question(ctx context.Context, text string) (v []float32, why 
 	if msg, until := k.paused(); time.Now().Before(until) {
 		return nil, msg
 	}
+	if time.Now().UnixMilli() < k.slow.Load() {
+		return nil, slowProvider
+	}
 	text = strings.Join(strings.Fields(text), " ")
-	key := c.Model + "\x00" + text
+	key := c.URL + "\x00" + c.id() + "\x00" + text
 	if v := k.cache.get(key); v != nil {
 		return v, ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	t, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	vs, err := k.ask(ctx, c, []string{text}, true)
+	vs, err := k.ask(t, c, []string{text}, true)
 	if err != nil {
 		var e *aiError
-		if errors.As(err, &e) && !e.input {
+		switch {
+		case ctx.Err() != nil: // whoever asked has left: that says nothing about the provider
+		case t.Err() != nil: // a model that is being loaded, for example: questions wait a little, the work in the background goes on
+			k.slow.Store(time.Now().Add(20 * time.Second).UnixMilli())
+			return nil, slowProvider
+		case errors.As(err, &e) && !e.input:
 			k.result(err)
 		}
 		return nil, tail(err.Error(), 400)
 	}
+	k.result(nil)
 	k.cache.put(key, vs[0])
 	return vs[0], ""
 }
@@ -183,6 +195,9 @@ type embedRow struct {
 // batch works on the due rows of one table, or on memories; n is the number of rows that left the queue or were moved back in it.
 func (k *embedder) batch(ctx context.Context) (n int, next *time.Time, err error) {
 	c, sys := k.cfg.Load(), k.s.db.Sys
+	if err := k.s.changeModel(ctx, c.id()); err != nil {
+		return 0, nil, err
+	}
 	var left int64
 	if err := sys.QueryRow(ctx, `select (select count(*) from basehive.embed_queue where next_at < 'infinity') + (select count(*) from basehive.memories where replaced_at is null and model is distinct from $1),
 		(select min(next_at) from basehive.embed_queue where next_at < 'infinity')`, c.id()).Scan(&left, &next); err != nil {
@@ -214,11 +229,18 @@ func (k *embedder) batch(ctx context.Context) (n int, next *time.Time, err error
 		_, err = sys.Exec(ctx, "update basehive.embed_queue set next_at = 'infinity', error = $2 where vectorizer_id = $1", id, tail(err.Error(), 300))
 		return len(work), nil, err
 	}
-	if z.Dimensions != 0 && z.Dimensions != c.Dimensions {
-		return 0, nil, &aiError{msg: fmt.Sprintf("%s.%s holds %d dimensions, the provider is set to %d", z.Table, z.Target, z.Dimensions, c.Dimensions), wait: time.Hour}
+	if z.Dimensions != 0 && z.Dimensions != c.Dimensions { // only this table has to wait
+		_, err = sys.Exec(ctx, "update basehive.embed_queue set next_at = 'infinity', error = $2 where vectorizer_id = $1", id,
+			fmt.Sprintf("%s.%s holds %d dimensions, the provider is set to %d", z.Table, z.Target, z.Dimensions, c.Dimensions))
+		return len(work), nil, err
 	}
 	if err := k.texts(ctx, z, work); err != nil {
-		return 0, nil, err
+		if pgCode(err) == "" {
+			return 0, nil, err
+		}
+		for _, x := range work {
+			x.err = err
+		}
 	}
 	if err := k.fill(ctx, c, work); err != nil {
 		return 0, nil, err
@@ -255,7 +277,7 @@ func (k *embedder) texts(ctx context.Context, z *vectorizer, work []*embedRow) e
 func (k *embedder) fill(ctx context.Context, c *aiConfig, work []*embedRow) error {
 	var full []*embedRow
 	for _, x := range work {
-		if x.text != nil && *x.text != "" {
+		if x.text != nil && *x.text != "" && x.err == nil {
 			full = append(full, x)
 		}
 	}
@@ -288,9 +310,47 @@ func (k *embedder) fill(ctx context.Context, c *aiConfig, work []*embedRow) erro
 	return ask(full)
 }
 
+// store writes the vectors. When the table refuses some of them, with a check or a trigger, the others get through.
+func (k *embedder) store(ctx context.Context, z *vectorizer, rows []*embedRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	keys, vectors := make([]string, len(rows)), make([]*string, len(rows))
+	for i, x := range rows {
+		keys[i] = string(x.key)
+		if x.vector != nil { // an empty text has no meaning
+			v := vectorText(x.vector)
+			vectors[i] = &v
+		}
+	}
+	err := pgx.BeginFunc(ctx, k.s.db.Admin, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "select set_config('basehive.quiet', 'on', true)"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "update "+z.sql()+" t set "+rest.Ident(z.Target)+" = q.v::"+z.Type+" from unnest($1::text[], $2::text[]) q(k, v) where "+z.match("q.k::jsonb"), keys, vectors)
+		return err
+	})
+	if pgCode(err) == "" {
+		return err
+	}
+	if len(rows) == 1 {
+		rows[0].err = err
+		return nil
+	}
+	half := len(rows) / 2
+	return errors.Join(k.store(ctx, z, rows[:half]), k.store(ctx, z, rows[half:]))
+}
+
 func (k *embedder) write(ctx context.Context, c *aiConfig, z *vectorizer, work []*embedRow) error {
-	var keys []string
-	var vectors []*string
+	var full []*embedRow
+	for _, x := range work {
+		if x.err == nil && x.text != nil {
+			full = append(full, x)
+		}
+	}
+	if err := k.store(ctx, z, full); err != nil {
+		return err
+	}
 	var done []string
 	var versions []int
 	for _, x := range work {
@@ -303,30 +363,8 @@ func (k *embedder) write(ctx context.Context, c *aiConfig, z *vectorizer, work [
 			continue
 		}
 		done, versions = append(done, string(x.key)), append(versions, x.version)
-		if x.text == nil {
-			continue
-		}
-		keys = append(keys, string(x.key))
-		if x.vector == nil { // an empty text has no meaning
-			vectors = append(vectors, nil)
-		} else {
-			v := vectorText(x.vector)
-			vectors = append(vectors, &v)
-		}
 	}
-	if len(keys) > 0 {
-		err := pgx.BeginFunc(ctx, k.s.db.Admin, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, "select set_config('basehive.quiet', 'on', true)"); err != nil {
-				return err
-			}
-			_, err := tx.Exec(ctx, "update "+z.sql()+" t set "+rest.Ident(z.Target)+" = q.v::"+z.Type+" from unnest($1::text[], $2::text[]) q(k, v) where "+z.match("q.k::jsonb"), keys, vectors)
-			return err
-		})
-		if err != nil {
-			return err
-		}
-	}
-	if _, err := k.s.db.Sys.Exec(ctx, "update basehive.vectorizers set model = $2 where id = $1 and model is distinct from $2", z.ID, c.id()); err != nil {
+	if _, err := k.s.db.Sys.Exec(ctx, "update basehive.vectorizers set model = $2 where id = $1 and model is null", z.ID, c.id()); err != nil {
 		return err
 	}
 	_, err := k.s.db.Sys.Exec(ctx, "delete from basehive.embed_queue d using unnest($2::text[], $3::int[]) q(k, v) where d.vectorizer_id = $1 and d.key = q.k::jsonb and d.version = q.v", z.ID, done, versions)
@@ -422,23 +460,30 @@ func (s *Server) vectorizer(ctx context.Context, id string) (*vectorizer, error)
 	return z, s.describe(ctx, z)
 }
 
-// embedAgain puts everything that is from another model into the queue: old and new vectors cannot be compared.
-func (s *Server) embedAgain(ctx context.Context, model string) (queued int64, err error) {
+// changeModel puts everything that is from another model into the queue: old and new vectors cannot be compared.
+// A table counts as changed over only once its rows are in the queue; until then the worker tries again.
+func (s *Server) changeModel(ctx context.Context, model string) error {
 	rows, err := s.db.Sys.Query(ctx, "select id::text from basehive.vectorizers where model is not null and model <> $1", model)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return 0, err
+		return err
 	}
 	for _, id := range ids {
-		if _, err := s.db.Sys.Exec(ctx, "select basehive.embed_again($1, false)", id); err != nil && pgCode(err) == "" { // a table that is gone is shown with its error on the page
-			return 0, err
+		err := pgx.BeginFunc(ctx, s.db.Sys, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "select basehive.embed_again($1, false)", id); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "update basehive.vectorizers set model = $2 where id = $1", id, model)
+			return err
+		})
+		if c := pgCode(err); err != nil && c != "22023" && c != "42P01" && c != "42703" { // a table or column that is gone is shown with its error on the page
+			return err
 		}
 	}
-	err = s.db.Sys.QueryRow(ctx, `select (select count(*) from basehive.embed_queue where next_at < 'infinity') + (select count(*) from basehive.memories where replaced_at is null and model is distinct from $1)`, model).Scan(&queued)
-	return queued, err
+	return nil
 }
 
 // ---- management API ----
@@ -482,7 +527,7 @@ func (s *Server) aiState(ctx context.Context) (map[string]any, error) {
 			t.Error = err.Error()
 			continue
 		}
-		t.Type = strings.TrimPrefix(z.Type, "extensions.")
+		t.Type = shortType(z.Type)
 		if err := s.db.Admin.QueryRow(ctx, "select count(*), count("+rest.Ident(z.Target)+") from "+z.sql()).Scan(&t.Rows, &t.Done); err != nil {
 			t.Error = err.Error()
 		}
@@ -502,7 +547,7 @@ func (s *Server) aiState(ctx context.Context) (map[string]any, error) {
 		status["retry_at"] = until
 	}
 	return map[string]any{"provider": c.Provider, "url": c.URL, "model": c.Model, "dimensions": c.Dimensions, "has_key": c.hasKey, "app_memory": c.AppMemory, "daily_tokens": c.Daily, "presets": aiPresets,
-		"private_hosts": s.cfg.AIHosts, "usage": usage, "status": status, "tables": tables, "candidates": candidates}, nil
+		"private_hosts": append([]string{}, s.cfg.AIHosts...), "usage": usage, "status": status, "tables": tables, "candidates": candidates}, nil
 }
 
 func (s *Server) aiRoutes(h func(pattern, scope string, fn adminFn)) {
@@ -557,7 +602,10 @@ func (s *Server) aiRoutes(h func(pattern, scope string, fn adminFn)) {
 			return nil, err
 		}
 		if c.on() && old.id() != c.id() {
-			if queued, err = s.embedAgain(ctx, c.id()); err != nil {
+			if err := s.changeModel(ctx, c.id()); err != nil {
+				return nil, err
+			}
+			if err := s.db.Sys.QueryRow(ctx, "select (select count(*) from basehive.embed_queue where next_at < 'infinity') + (select count(*) from basehive.memories where replaced_at is null and model is distinct from $1)", c.id()).Scan(&queued); err != nil {
 				return nil, err
 			}
 		}

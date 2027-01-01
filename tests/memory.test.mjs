@@ -100,6 +100,7 @@ test("what a person said is not replaced by what an agent concluded; the history
   assert.equal((await say("Lives in Munich", "person")).status, "replaced");
   const kept = await say("Lives in Vienna", "agent");
   assert.deepEqual([kept.status, texts(kept.similar)], ["kept", ["Lives in Munich"]]);
+  assert.equal((await say("Lives in Vienna", "document")).status, "kept", "a text an agent has read counts no more");
   const now = (await kim.get("/memory?q=lives")).items;
   assert.deepEqual([texts(now), now[0].versions], [["Lives in Munich"], 3]);
   const all = (await kim.get("/memory?q=lives&old=1")).items;
@@ -112,6 +113,9 @@ test("what a person said is not replaced by what an agent concluded; the history
     ["Lives in Cologne", 4, 5, "city"],
   );
   await refused(a.patch(`/memory/${last[0].id}`, { content: "x" }), "person_only");
+  await kim.patch(`/memory/${last[0].id}`, { content: "lives in Cologne!" });
+  const spelled = (await kim.get("/memory?q=lives")).items[0];
+  assert.deepEqual([spelled.content, spelled.id, spelled.versions], ["lives in Cologne!", last[0].id, 4]);
 
   await kim.del(`/memory/${last[0].id}`);
   assert.equal((await kim.get("/memory?q=lives&old=1")).items.length, 0, "the older versions go too");
@@ -143,6 +147,13 @@ test("with a provider the memory is also found by meaning", async () => {
       "Wants the money back for order 17",
   );
   assert.equal((await a.post("/memory/recall", { query: "Is there a refund?" })).mode, "both");
+
+  // Vectors of another size: the question from before is not answered with its old vector
+  await root.call("/ai", "PUT", { ...provider.settings, dimensions: 256 });
+  await until(async () => (await root.get("/ai")).status.waiting === 0);
+  const r = await a.post("/memory/recall", { query: "Is there a refund?" });
+  assert.deepEqual([r.mode, r.memories[0]?.content], ["both", "Wants the money back for order 17"]);
+  await root.call("/ai", "PUT", provider.settings);
 });
 
 test("the memory of others needs its own permission and leaves a trace", async () => {

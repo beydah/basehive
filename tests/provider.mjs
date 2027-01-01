@@ -15,13 +15,14 @@ export function vectorOf(text, n) {
   for (let i = 0; i < text.length; i++) v[10 + (text.charCodeAt(i) % (n - 10))] += 0.02; // a little of its own
   return v;
 }
-/** state.fail: status code to answer with; texts with BADTEXT are always refused. */
+/** state.fail: status code to answer with; state.delay: ms to wait first; texts with BADTEXT are always refused. */
 export async function startProvider() {
-  const state = { fail: 0, calls: [], keys: new Set() };
+  const state = { fail: 0, delay: 0, calls: [], keys: new Set() };
   const server = createServer((q, r) => {
     let b = "";
     q.on("data", (x) => (b += x));
-    q.on("end", () => {
+    q.on("end", async () => {
+      if (state.delay) await new Promise((c) => setTimeout(c, state.delay));
       const send = (code, x) => {
         r.writeHead(code, { "content-type": "application/json" });
         r.end(JSON.stringify(x));

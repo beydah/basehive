@@ -442,6 +442,14 @@ func (h *Hub) swap(ctx context.Context, a, b *slot) error {
 			if err != nil {
 				return err
 			}
+			aiA, err := h.loadAI(ctx, pa.ID)
+			if err != nil {
+				return err
+			}
+			aiB, err := h.loadAI(ctx, pb.ID)
+			if err != nil {
+				return err
+			}
 			err = pgx.BeginFunc(ctx, h.db, func(tx pgx.Tx) error {
 				// Settings belong to the address. If only one side limits who may connect, both do afterwards: neither the
 				// address nor the data of the limited project may open up by a swap.
@@ -481,8 +489,8 @@ func (h *Hub) swap(ctx context.Context, a, b *slot) error {
 			if err != nil {
 				return err
 			}
-			// So do the sign-in settings: apps keep signing people in at the same address
-			if err := errors.Join(h.saveSignIn(ctx, pa, inB), h.saveSignIn(ctx, pb, inA)); err != nil {
+			// So do the sign-in settings and the AI provider: apps keep signing people in and searching at the same address
+			if err := errors.Join(h.saveSignIn(ctx, pa, inB), h.saveSignIn(ctx, pb, inA), h.saveAI(ctx, pa.ID, aiB), h.saveAI(ctx, pb.ID, aiA)); err != nil {
 				return err
 			}
 			h.cron.drop(pa.ID)

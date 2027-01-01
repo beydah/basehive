@@ -162,7 +162,10 @@ test("types of the project are shown by their short name", async () => {
     const types = await (await admin("/types", { raw: true })).text(),
       name = `Database["public"]["Enums"]["${own}"]`;
     assert.ok(types.includes(`kind?: ${name} | null`), "a column with an enum");
-    assert.ok(types.includes(`${f}: { Args: { a: ${name}; v: string }; Returns: ${name}[] }`), "a function with an enum");
+    assert.ok(
+      types.includes(`${f}: { Args: { a: ${name}; v: string }; Returns: ${name}[] }`),
+      "a function with an enum",
+    );
   } finally {
     await sql(`drop function ${f}; drop table ${f}_t`);
   }

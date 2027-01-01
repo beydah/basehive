@@ -453,7 +453,9 @@ function welcome(me) {
         "div.start-grid",
         {},
         start("plus", msg("Empty project"), msg("Start from scratch"), {}, "main"),
-        start("sparkles", msg("From a template"), msg("To-do, blog, shop, bookings, chat or documents"), { kind: "template" }),
+        start("sparkles", msg("From a template"), msg("To-do, blog, shop, bookings, chat or documents"), {
+          kind: "template",
+        }),
         start("link", msg("Move from Supabase"), msg("Tables, policies and users"), { kind: "supabase" }),
       ),
     ),

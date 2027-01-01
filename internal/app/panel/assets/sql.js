@@ -572,7 +572,12 @@ export async function sql(ctx) {
               h(
                 "p",
                 {},
-                msg("The query reads about {0} rows of {1} to find about {2}.", formatNumber(x.reads), x.table, formatNumber(x.finds)),
+                msg(
+                  "The query reads about {0} rows of {1} to find about {2}.",
+                  formatNumber(x.reads),
+                  x.table,
+                  formatNumber(x.finds),
+                ),
               ),
             ),
             codeBlock(r.suggestions.map((x) => x.sql + ";").join("\n"), "sql"),

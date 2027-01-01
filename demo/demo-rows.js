@@ -1,5 +1,18 @@
 // Rows of the browser demo, kept in memory: the part of the table API that the panel uses, changes, and simple SELECTs.
-import { computed, convert, defaultValue, isNumber, now, order, pg, plainText, rank, Refusal, sqlText, quoteIdent } from "./demo-values.js";
+import {
+  computed,
+  convert,
+  defaultValue,
+  isNumber,
+  now,
+  order,
+  pg,
+  plainText,
+  rank,
+  Refusal,
+  sqlText,
+  quoteIdent,
+} from "./demo-values.js";
 import { indexColumns, uniques } from "./demo-schema.js";
 
 export function tableOf(p, name) {
@@ -94,7 +107,9 @@ const UID = String.raw`\( SELECT auth\.uid\(\) AS uid\)`,
     ],
     // rows that belong to a visible row, or to an own row, of another table
     [
-      new RegExp(`^\\((\\w+) IN \\( SELECT (\\w+)\\.(\\w+) FROM (?:public\\.)?\\2(?: WHERE \\(\\2\\.(\\w+) = ${UID}\\))?\\)\\)$`),
+      new RegExp(
+        `^\\((\\w+) IN \\( SELECT (\\w+)\\.(\\w+) FROM (?:public\\.)?\\2(?: WHERE \\(\\2\\.(\\w+) = ${UID}\\))?\\)\\)$`,
+      ),
       ({ m: [, column, other, key, owner], p, as }) => {
         const rows = visibleRows(p, tableOf(p, other), as).filter((r) => !owner || r[owner] === as),
           keys = new Set(rows.map((r) => r[key]));

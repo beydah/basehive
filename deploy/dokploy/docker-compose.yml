@@ -21,6 +21,7 @@ services:
       - data:/data
     mem_limit: 640m
     memswap_limit: 640m
+    cpu_shares: 512   # when the processor is busy, other apps on this server come first
     pids_limit: 200
     read_only: true
     tmpfs:
@@ -38,6 +39,7 @@ services:
       - pg:/var/lib/postgresql/data
     shm_size: 256m
     mem_limit: 1920m
+    cpu_shares: 512
     pids_limit: 300
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 60s

@@ -15,7 +15,7 @@ FROM alpine:3.25.1
 LABEL org.opencontainers.image.source=https://github.com/beydah/basehive \
       org.opencontainers.image.description="A light, self-hosted backend on Postgres" \
       org.opencontainers.image.licenses=MIT
-RUN apk add --no-cache postgresql17-client ca-certificates tzdata \
+RUN apk upgrade --no-cache && apk add --no-cache postgresql17-client ca-certificates tzdata \
  && adduser -D -u 10001 basehive && install -d -o basehive -g basehive -m 700 /data
 COPY --from=build /basehive /usr/local/bin/basehive
 COPY LICENSE THIRD_PARTY_LICENSES.md /licenses/

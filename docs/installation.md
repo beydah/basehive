@@ -64,7 +64,8 @@ You can go on without a domain and add one later under **Server > Address and ac
 
 1. **New resource > Docker Compose Empty**, paste [`deploy/coolify.yml`](../deploy/coolify.yml) and save.
 2. Set the domain of the service `basehive`, for example `https://db.example.com:8000`. The port tells Coolify where BaseHive listens; visitors use the normal HTTPS port.
-3. Deploy. User name and password are under **Environment Variables** (`BASEHIVE_ROOT_USER`, `SERVICE_PASSWORD_BASEHIVE`).
+3. To let only certain addresses in from the first second, enter them under **Environment Variables** as `BASEHIVE_ACCESS_DEFAULT`, separated by commas. If your own address changes later, see [Locked out](configuration.md#locked-out).
+4. Deploy. User name and password are under **Environment Variables** (`BASEHIVE_ROOT_USER`, `SERVICE_PASSWORD_BASEHIVE`).
 
 Coolify makes the secret and takes care of HTTPS. Keep a copy of `SERVICE_HEX_64_BASEHIVE` outside the server. For updates from the panel, see [updates.md](updates.md#who-installs-it).
 

@@ -94,6 +94,7 @@ If your address changed and the panel refuses you, one of these helps:
 
 - Open an SSH tunnel: `ssh -L 8000:localhost:8000 user@server`, then http://localhost:8000. A request from the server itself always passes.
 - Add `BASEHIVE_ACCESS_RESET=1` to `.env`, run `docker compose up -d`, correct the settings in the panel, remove the line and run `docker compose up -d` again. Until then everybody can connect.
+- On Coolify and Dokploy the port is not open on the server, so the tunnel does not work there. If nobody has saved access settings in the panel yet, add your address to `BASEHIVE_ACCESS_DEFAULT` in the environment variables and deploy. Otherwise use `BASEHIVE_ACCESS_RESET` there, as above.
 
 ### Lost password
 

@@ -588,6 +588,9 @@ a.tile:hover {
 .notice a {
   color: inherit;
 }
+.notice.ask > span {
+  flex: 1 1 260px;
+}
 .scroll-x {
   overflow-x: auto;
 }

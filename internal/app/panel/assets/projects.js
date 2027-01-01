@@ -344,6 +344,7 @@ export async function projects({ me, path, go, reload }) {
         ),
         h("span.push", {}, layoutToggle),
       ),
+    openNotice(me),
     listBox,
     trashed.length > 0 &&
       h(
@@ -491,6 +492,23 @@ function welcome(me) {
       ),
     ),
   );
+}
+/** Stays until the second step is on: a panel that the whole internet can open should not hang on one password. */
+function openNotice(me) {
+  if (!me.open_panel || me.second_factor) return null;
+  const box = h(
+    "div.notice.ask",
+    {},
+    icon("warning"),
+    h("span", {}, msg("Anybody on the internet can open the sign-in page, and only a password protects your account.")),
+    button(msg("Turn on two-step sign-in"), async () =>
+      (await import("./account.js")).secondFactorDialog(me, (on) => {
+        me.second_factor = on;
+        if (on) box.remove();
+      }),
+    ),
+  );
+  return box;
 }
 export async function newProjectDialog(preset = {}) {
   const sources = state.projects.filter(

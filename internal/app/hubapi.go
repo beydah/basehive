@@ -48,6 +48,9 @@ func (h *Hub) adminRoutes(m *http.ServeMux) {
 				return nil, err
 			}
 			out["second_factor"] = on
+			// Anybody on the internet sees the sign-in page; on a laptop or in a private network this is no news
+			c := clientFrom(ctx)
+			out["open_panel"] = h.access.Load().Panel.Mode == "all" && c.Via != viaDirect && !c.IP.IsPrivate()
 			if l := h.newerReleases(); len(l) > 0 && slices.Contains(p.Scopes, "server") {
 				out["update"] = l[0].Version
 			}

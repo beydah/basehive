@@ -38,6 +38,9 @@ test("turn on, sign in with a code, a code works once, recovery code, turn off",
   assert.equal(first.status, 200);
   const call = (path, body, method = "POST") => admin(path, { method, body, token: first.token });
   assert.equal((await call("/me", undefined, "GET")).second_factor, false);
+  const from = async (ip) =>
+    (await admin("/me", { token: first.token, headers: ip ? { "x-forwarded-for": ip } : {} })).open_panel;
+  assert.deepEqual([await from("198.51.100.9"), await from("192.168.1.4"), await from()], [true, false, false]);
   await assert.rejects(call("/me/second-factor", { password: "wrong" }), (e) => e.status === 403);
   const { secret, uri } = await call("/me/second-factor", { password });
   assert.match(uri, /^otpauth:\/\/totp\/BaseHive/);

@@ -4,6 +4,20 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-01
+
+For servers that everybody on the internet can reach.
+
+### Added
+
+- The start page of the panel reminds you to turn on two-step sign-in for as long as the panel is open to everybody and only a password protects your account.
+- Coolify and Dokploy: other apps on the same server come first when its processor is busy (`cpu_shares`). Paste [the file](deploy/coolify.yml) again to get this in an existing installation.
+
+### Fixed
+
+- The images bring the latest security fixes of their base system. Until now BusyBox could be a few versions behind; BaseHive did not use the affected part.
+- Documentation: how to get back in on Coolify and Dokploy after your address has changed, and how to limit access there before the first start.
+
 ## [0.3.0] - 2027-01-01
 
 BaseHive updates itself when you want it to, starts without a terminal, and hands its keys to your apps. Still a beta without an independent security audit.

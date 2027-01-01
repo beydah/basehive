@@ -132,6 +132,7 @@
  "Any app or agent using “{0}” loses access immediately. This cannot be undone.": "“{0}” kullanan uygulama ya da ajan hemen erişemez olur. Geri alınamaz.",
  "Any service with the same interface as OpenAI.": "OpenAI ile aynı arayüzü kullanan herhangi bir hizmet.",
  "Any unfinished transaction is rolled back.": "Yarım kalan işlem geri alınır.",
+ "Anybody on the internet can open the sign-in page, and only a password protects your account.": "Giriş sayfasını internetteki herkes açabiliyor ve hesabını yalnız bir şifre koruyor.",
  "Anyone can add rows but not read them (contact form)": "Herkes satır ekler ama okuyamaz (iletişim formu)",
  "Anyone can read without signing in": "Giriş yapmadan herkes okur",
  "Anyone can sign up": "Herkes kayıt olabilsin",

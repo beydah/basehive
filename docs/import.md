@@ -48,6 +48,7 @@ The steps on the screen name the triggers, jobs, file policies, Vault secrets, o
 | Not moved | What to do |
 | --- | --- |
 | Files in Storage | copy them with the script below |
+| Addresses of files that your app saved in its tables | they still point to the old server. Replace the beginning, for example `update products set image = replace(image, 'https://<old project>.supabase.co/storage/v1/', 'https://db.example.com/p/shop/storage/v1/')`. Signed links have to be made again |
 | Policies on `storage.objects` | write them again in the new project |
 | Links to Google and GitHub accounts | nothing: at the next sign-in the account is found by its verified email address |
 | Open sessions | people sign in once more |

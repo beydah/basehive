@@ -194,6 +194,12 @@ jobs:
           # nobody answers at this address: a test must not ask Let's Encrypt for a name that does not exist
           sh install.sh --dir "$DIR-https" --port 8124 --domain db.example.test --version 0.0.0-ci --no-start
           cd "$DIR-https" && echo 'BASEHIVE_ACME_URL=https://127.0.0.1:1/directory' >>.env
+          docker compose config | grep -A1 'target: 8443' | grep 'published: "443"'
+          # on some of these machines something else holds port 443
+          if sudo ss -ltnp 'sport = :443' | tee /dev/stderr | grep -q LISTEN; then
+            printf 'services: { basehive: { ports: !override ["8124:8000", "80:8080", "8444:8443"] } }\n' >busy.yml
+            sed -i 's/^COMPOSE_FILE=.*/&:busy.yml/' .env
+          fi
           docker compose up -d --wait
           curl -fsS http://localhost:8124/health
           # without a certificate yet: port 80 listens, knows its own name and asks for patience

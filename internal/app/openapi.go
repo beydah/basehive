@@ -40,6 +40,14 @@ func (s *Server) reachable(ctx context.Context, role string) (tables []*rest.Tab
 	return tables, funcs, nil
 }
 
+// shortType leaves out the schemas that every connection of a project searches anyway.
+func shortType(t string) string {
+	for _, s := range []string{"public.", "extensions."} {
+		t = strings.TrimPrefix(t, s)
+	}
+	return t
+}
+
 func jsonType(t string) map[string]any {
 	if e, ok := strings.CutSuffix(t, "[]"); ok {
 		return map[string]any{"type": "array", "items": jsonType(e)}
@@ -63,7 +71,7 @@ func jsonType(t string) map[string]any {
 	case "text", "character varying", "character":
 		return map[string]any{"type": "string"}
 	}
-	return map[string]any{"type": "string", "description": t}
+	return map[string]any{"type": "string", "description": shortType(t)}
 }
 
 func openAPI(title, address string, tables []*rest.Table, funcs []*rest.Func) map[string]any {
@@ -178,7 +186,7 @@ func llmsText(p *Project, address string, role string, tables []*rest.Table, fun
 	for _, t := range tables {
 		var cols []string
 		for _, c := range t.Columns {
-			x := c.Name + " " + c.Type
+			x := c.Name + " " + shortType(c.Type)
 			if slices.Contains(t.PK, c.Name) {
 				x += " (key)"
 			} else if !c.Nullable && !c.HasDefault && !c.Generated {
@@ -193,7 +201,7 @@ func llmsText(p *Project, address string, role string, tables []*rest.Table, fun
 		for _, f := range funcs {
 			var args []string
 			for _, a := range f.Args {
-				x := a.Name + " " + a.Type
+				x := a.Name + " " + shortType(a.Type)
 				if a.HasDefault {
 					x += " (optional)"
 				}

@@ -732,7 +732,7 @@ func rtMatch(sub, ev string) bool { return sub == "*" || sub == ev }
 func (h *Realtime) deliver(ctx context.Context, cache *rest.Cache, t *rest.Table, evs []rtEvent, g []rtTarget) {
 	cols := make([]map[string]string, len(t.Columns))
 	for i, c := range t.Columns {
-		cols[i] = map[string]string{"name": c.Name, "type": c.Type}
+		cols[i] = map[string]string{"name": c.Name, "type": shortType(c.Type)}
 	}
 	// rows to read
 	type row struct {

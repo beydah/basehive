@@ -1,6 +1,7 @@
 -- Runs as the superuser on every start, in the project template and in every existing project database. Safe to run again.
 \set ON_ERROR_STOP on
 set client_min_messages = warning;
+set search_path = pg_catalog, pg_temp;   -- this is the superuser: no function of a project may be found by accident
 
 -- CONNECT is granted only to the login roles of the project (by the app) and NEVER to the groups, otherwise projects could connect to each other.
 alter database :"DBNAME" owner to basehive_hub;
@@ -42,6 +43,15 @@ grant execute on function extensions.pg_stat_statements(boolean) to basehive_sys
 drop function if exists extensions.index_advisor(text);
 drop extension if exists hypopg;
 
+-- Version 0.1 allowed casts with functions (see on_ddl below)
+do $$ declare c record; begin
+  for c in select format('cast (%s as %s)', castsource::regtype, casttarget::regtype) what from pg_cast x where castfunc <> 0 and oid >= 16384
+      and not exists (select from pg_depend d where d.classid = 'pg_cast'::regclass and d.objid = x.oid and d.deptype = 'e') loop
+    begin execute 'drop ' || c.what; raise warning 'dropped: %', c.what;
+    exception when others then raise warning 'could not drop %: %', c.what, sqlerrm; end;
+  end loop;
+end $$;
+
 -- Default privileges: new tables are open to the API roles, but row level security is turned on automatically,
 -- so nobody sees a row until a policy is written. anon never gets write access.
 alter default privileges for role basehive_admin in schema public grant select on tables to anon;
@@ -62,10 +72,14 @@ end $$;
 
 -- After DDL: RLS is turned on for new tables in public and the API schema cache is refreshed
 create or replace function basehive.on_ddl() returns event_trigger language plpgsql
-set search_path = pg_catalog as $$
+set search_path = pg_catalog, pg_temp as $$
 declare c record;
 begin
   for c in select * from pg_event_trigger_ddl_commands() loop
+    -- System functions turn rows into JSON, and a cast to json would run in the middle of that, with their rights
+    if c.command_tag = 'CREATE CAST' and not c.in_extension and exists (select from pg_cast where oid = c.objid and castfunc <> 0) then
+      raise exception 'A cast with its own function is not possible here' using errcode = '0A000', hint = 'Call the function directly, or create the cast WITH INOUT.';
+    end if;
     if c.object_type = 'table' and c.schema_name = 'public' and c.command_tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO') then
       execute format('alter table %s enable row level security', c.object_identity);
     end if;
@@ -73,7 +87,7 @@ begin
   perform pg_notify('pgrst', 'reload schema');
 end $$;
 create or replace function basehive.on_drop() returns event_trigger language plpgsql
-set search_path = pg_catalog as $$ begin perform pg_notify('pgrst', 'reload schema'); end $$;
+set search_path = pg_catalog, pg_temp as $$ begin perform pg_notify('pgrst', 'reload schema'); end $$;
 grant usage on schema basehive to basehive_admin;
 grant execute on function basehive.on_ddl(), basehive.on_drop() to basehive_admin;
 drop event trigger if exists basehive_ddl;

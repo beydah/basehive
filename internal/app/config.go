@@ -139,7 +139,13 @@ func (c *Config) dsnAs(role, database string) string {
 }
 
 // dsn is the connection string for the database of the project with one of its own roles.
-func (c *Config) dsn(kind string) string { return c.dsnAs(c.roleName(kind), c.Database) }
+func (c *Config) dsn(kind string) string {
+	d := c.dsnAs(c.roleName(kind), c.Database)
+	if kind == "system" { // built-in functions only: a project can write its own ones with the same names in public
+		d += "&search_path=" + url.QueryEscape("pg_catalog, pg_temp")
+	}
+	return d
+}
 
 // hubDSN points to the control database; the password is derived the same way as in db/entrypoint.sh.
 func (c *Config) hubDSN() string { return c.dsnAs("basehive_hub", "basehive_control") }

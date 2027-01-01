@@ -64,20 +64,40 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 	if _, err := adm.Exec(ctx, dropDefaultACL); err != nil {
 		return hideDSN(err)
 	}
-	lst, err := writeList(keep)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(lst)
 	// The storage tables belong to basehive_admin; it needs a temporary grant to take over ownership
 	if _, err := p.Exec(ctx, "grant create on schema storage to basehive_admin"); err != nil {
 		return hideDSN(err)
 	}
 	defer p.Exec(context.WithoutCancel(ctx), "revoke create on schema storage from basehive_admin")
 	j.say("Loading tables and rows")
-	out, err := c.pgTool(ctx, "system", "pg_restore", "--exit-on-error", "--single-transaction", "--no-password", "-L", lst, "-d", c.Database, dump).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("pg_restore: %s", tail(string(out), 600))
+	// What belongs to the project is loaded with its own rights, because checks and indexes run its functions
+	ours, theirs := []string{}, []string{}
+	for _, l := range keep {
+		if strings.HasSuffix(l, " basehive_system") {
+			ours = append(ours, l)
+		} else {
+			theirs = append(theirs, l)
+		}
+	}
+	for _, x := range []struct {
+		kind string
+		list []string
+	}{{"system", ours}, {"admin", theirs}} {
+		lst, err := writeList(x.list)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(lst)
+		if x.kind == "admin" { // creating the triggers needs these rights for a moment
+			if _, err := p.Exec(ctx, fmt.Sprintf(triggerRights, "grant", "to")); err != nil {
+				return hideDSN(err)
+			}
+			defer p.Exec(context.WithoutCancel(ctx), fmt.Sprintf(triggerRights, "revoke", "from"))
+		}
+		out, err := c.pgTool(ctx, x.kind, "pg_restore", "--exit-on-error", "--single-transaction", "--no-password", "-L", lst, "-d", c.Database, dump).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("pg_restore: %s", tail(string(out), 600))
+		}
 	}
 	n, err := untar(filepath.Join(dir, "storage.tar.gz"), filepath.Join(c.DataDir, "storage"))
 	if err != nil {
@@ -88,12 +108,20 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 	return nil
 }
 
+const triggerRights = `do $$ declare f record; begin
+  for f in select p.oid::regprocedure as name from pg_proc p where p.prorettype = 'trigger'::regtype and p.proowner = 'basehive_system'::regrole loop
+    execute format('%s execute on function %%s %s basehive_admin', f.name);
+  end loop; end $$`
+
 const dropDefaultACL = `alter default privileges in schema public revoke all on tables from anon, authenticated, service_role, basehive_reader;
 alter default privileges in schema public revoke all on sequences from anon, authenticated, service_role;
 alter default privileges in schema public revoke all on functions from anon, authenticated, service_role`
 
 func skipOnRestore(l string) bool {
-	for _, x := range []string{" SCHEMA - ", " EXTENSION - ", " COMMENT - EXTENSION", " EVENT TRIGGER ", " ACL - SCHEMA public ", " ACL - SCHEMA extensions ", " PUBLICATION - supabase_realtime ", " FUNCTION basehive on_ddl", " FUNCTION basehive on_drop",
+	if strings.Contains(l, " SCHEMA - ") { // schemas of the project itself come along
+		return strings.Contains(l, " SCHEMA - public ") || !strings.HasSuffix(l, " basehive_admin")
+	}
+	for _, x := range []string{" EXTENSION - ", " COMMENT - EXTENSION", " EVENT TRIGGER ", " ACL - SCHEMA public ", " ACL - SCHEMA extensions ", " PUBLICATION - supabase_realtime ", " FUNCTION basehive on_ddl", " FUNCTION basehive on_drop",
 		" ACL basehive FUNCTION on_d", " extensions ", " DATABASE "} {
 		if strings.Contains(l, x) {
 			return true

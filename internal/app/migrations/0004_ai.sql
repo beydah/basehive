@@ -48,6 +48,8 @@ declare v basehive.vectorizers; k text; n bigint; t text;
 begin
   select * into v from basehive.vectorizers x where x.id = embed_again.id;
   t := 'public.' || pg_catalog.quote_ident(v.table_name);
+  if pg_catalog.to_regclass(t) is null then raise exception 'There is no table %', v.table_name using errcode = '22023'; end if;
+  execute pg_catalog.format('lock table only %s in access share mode', t);   -- nobody can put a view in its place from here on
   select pg_catalog.string_agg(pg_catalog.format('%L, t.%I', a.attname, a.attname), ', ') into k from pg_catalog.pg_index i join pg_catalog.pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
     where i.indrelid = pg_catalog.to_regclass(t) and i.indisprimary;
   if k is null then raise exception 'The table % needs a primary key', v.table_name using errcode = '22023'; end if;
@@ -255,3 +257,11 @@ grant execute on all functions in schema pgmq_public to service_role, basehive_a
 grant execute on function pgmq_public.send(text, jsonb, int), pgmq_public.send_batch(text, jsonb[], int) to authenticated;
 revoke execute on function pgmq_public.may_send(text) from service_role, basehive_admin;
 grant select on pgmq.queues, pgmq.messages to basehive_admin, basehive_reader;
+
+grant delete on auth.users to basehive_remover;
+-- An empty search_path still looks for types and tables in pg_temp first, where everybody can create a "uuid" of their own
+do $$ declare f record; begin
+  for f in select p.oid::pg_catalog.regprocedure as name from pg_catalog.pg_proc p where p.prosecdef and p.proowner = 'basehive_system'::pg_catalog.regrole loop
+    execute pg_catalog.format('alter function %s set search_path = pg_catalog, pg_temp', f.name);
+  end loop;
+end $$;

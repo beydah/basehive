@@ -77,7 +77,7 @@ func (h *Hub) syncRoles(ctx context.Context, p *Project) error {
 		if x.group != "" {
 			q = append(q, "grant "+x.group+" to "+id, "alter role "+id+" set role = '"+x.group+"'")
 		} else {
-			q = append(q, "grant anon, authenticated, service_role to "+id)
+			q = append(q, "grant anon, authenticated, service_role, basehive_remover to "+id)
 		}
 		for _, s := range x.settings {
 			q = append(q, "alter role "+id+" set "+s[0]+" = '"+s[1]+"'")
@@ -214,7 +214,15 @@ func (h *Hub) wipeClone(ctx context.Context, p *Project, withData bool) error {
 		truncate storage.objects; end $$`); err != nil {
 		return hideDSN(err)
 	}
-	_, err = sys.Exec(ctx, "delete from auth.users; truncate storage.trash")
+	api, err := pgx.Connect(ctx, c.dsn("api"))
+	if err != nil {
+		return hideDSN(err)
+	}
+	defer api.Close(context.Background())
+	if _, err := api.Exec(ctx, "set statement_timeout = 0; set role basehive_remover; delete from auth.users"); err != nil {
+		return hideDSN(err)
+	}
+	_, err = sys.Exec(ctx, "truncate storage.trash")
 	return hideDSN2(err)
 }
 

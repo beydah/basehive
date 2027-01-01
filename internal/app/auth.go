@@ -534,7 +534,13 @@ func (s *Server) deleteUser(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	var email string
-	err := s.db.Sys.QueryRow(ctx, "delete from auth.users where id = $1 returning coalesce(email, '')", id).Scan(&email)
+	// Rows of the project that go with the user can have triggers. They run with the rights of this connection, never with those of the system role.
+	err := pgx.BeginFunc(ctx, s.db.API, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "set local role basehive_remover"); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "delete from auth.users where id = $1 returning coalesce(email, '')", id).Scan(&email)
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errNotFound
 	}

@@ -15,6 +15,7 @@ begin
     ('basehive_admin', 'nologin nocreatedb nocreaterole bypassrls'),
     ('basehive_reader', 'nologin nocreatedb nocreaterole bypassrls'),
     ('basehive_system', 'nologin nocreatedb nocreaterole bypassrls'),
+    ('basehive_remover', 'nologin nocreatedb nocreaterole bypassrls'),
     ('basehive_hub', 'login createdb createrole')) v(name, options)
   loop
     if not exists (select from pg_roles where rolname = r.name) then
@@ -30,6 +31,8 @@ grant anon, authenticated, service_role to basehive_admin;   -- for "run as this
 grant basehive_admin, anon, authenticated, service_role to basehive_system;
 grant pg_read_all_stats, pg_read_all_settings, pg_signal_backend to basehive_system;
 grant pg_read_all_data to basehive_system;                   -- nightly backup
+-- Deletes users of an app. Triggers on tables of the project run along, so it may do no more than the secret key and this.
+grant service_role to basehive_remover;
 -- The hub adds the login roles of a new project to these groups; it can neither switch to them nor use their rights.
-grant anon, authenticated, service_role, basehive_admin, basehive_reader, basehive_system to basehive_hub with admin true, inherit false, set false;
+grant anon, authenticated, service_role, basehive_remover, basehive_admin, basehive_reader, basehive_system to basehive_hub with admin true, inherit false, set false;
 grant pg_signal_backend, pg_read_all_stats to basehive_hub;    -- closes connections of a deleted project, reads sizes

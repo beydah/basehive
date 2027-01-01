@@ -145,3 +145,25 @@ test("invalid requests and permissions", async () => {
     (e) => e.status === 403,
   );
 });
+
+test("types of the project are shown by their short name", async () => {
+  const own = `d_${suffix}`,
+    f = `f_${suffix}`,
+    column = (await admin("/schema")).tables.find((x) => x.name === t).columns.find((x) => x.name === "kind");
+  assert.deepEqual([column.type, column.enum_name], [own, own]);
+  await sql(
+    `create function ${f}(a ${own}, v extensions.vector(3)) returns setof ${own} language sql as 'select a'; create table ${f}_t (id int primary key, v extensions.vector(3))`,
+  );
+  try {
+    const s = await admin("/schema"),
+      fn = s.functions.find((x) => x.name === f);
+    assert.deepEqual([fn.params.map((x) => x.type), fn.returns], [[own, "vector"], `SETOF ${own}`]);
+    assert.equal(s.tables.find((x) => x.name === f + "_t").columns[1].type, "vector(3)", "hidden in the table view");
+    const types = await (await admin("/types", { raw: true })).text(),
+      name = `Database["public"]["Enums"]["${own}"]`;
+    assert.ok(types.includes(`kind?: ${name} | null`), "a column with an enum");
+    assert.ok(types.includes(`${f}: { Args: { a: ${name}; v: string }; Returns: ${name}[] }`), "a function with an enum");
+  } finally {
+    await sql(`drop function ${f}; drop table ${f}_t`);
+  }
+});

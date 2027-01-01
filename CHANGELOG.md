@@ -4,6 +4,11 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+
+- After an update the page **Updates** could go on showing "The installer fetches and starts the version", although the new version was running: one error while the containers started again ended the waiting.
+- When a saved key is refused, the steps to a new one open by themselves.
+
 ## [0.5.0] - 2027-01-01
 
 Setting up without searching: every field that wants a key says where the key comes from.

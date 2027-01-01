@@ -156,7 +156,8 @@ export async function updatesSection(c) {
       try {
         u = await api("/updates");
       } catch (e) {
-        if (e.status && e.status !== 502 && e.status !== 503 && e.status !== 504) return;
+        // While containers start again, the proxy and a server without its database answer all sorts of errors.
+        if (e.status === 401 || e.status === 403) return;
         return watch();
       }
       if (!running()) {
@@ -446,6 +447,10 @@ export async function updatesSection(c) {
           token: token.value,
           check: true, // also a stored key
         },
+      }).catch((e) => {
+        const steps = guideBox.querySelector("details");
+        if (steps) steps.open = true; // now they are needed again
+        throw e;
       });
       token.value = "";
       toast(u.has_token && v !== "webhook" ? msg("The key works. Saved.") : msg("Saved"));

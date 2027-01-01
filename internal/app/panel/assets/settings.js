@@ -503,6 +503,7 @@ const WORDS = {
     server: msg("Server"),
     unknown: msg("unknown"),
     nightly: msg("nightly"),
+    update: msg("before an update"),
     duplicates: msg("Duplicates"),
     conflicts: msg("Conflicts"),
     sensitive: msg("Sensitive"),

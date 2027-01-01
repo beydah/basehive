@@ -33,10 +33,48 @@ The script checks Docker, downloads `docker-compose.yml` of the latest release i
 | `--domain DOMAIN` | turn on HTTPS for this domain |
 | `--version VERSION` | install this version instead of the latest release |
 | `--no-start` | write the files, but do not start anything |
+| `--auto-update` | upgrade now, and let the panel install new versions from then on; see [updates.md](updates.md#on-your-own-machine) |
+| `--no-auto-update` | turn that off again |
 
 The script never installs Docker. It leaves an existing `.env` as it is, so `--domain` and `--port` only count for a new installation; the one exception is the [upgrade from 0.1](#upgrading). To turn on HTTPS later, set `BASEHIVE_URL` and the three lines under "Built-in HTTPS" in `.env` and run `docker compose up -d`.
 
 **Keep a copy of `.env` in a safe place outside the server.** You need `BASEHIVE_SECRET` to open encrypted backups; see [backups.md](backups.md#what-basehive_secret-protects).
+
+## One click
+
+[`compose.one-click.yml`](../compose.one-click.yml) needs no settings. It is made for installers that start a compose file from an address, such as the [Docker manager of Hostinger](https://www.hostinger.com/docker-hosting?compose_url=https://raw.githubusercontent.com/beydah/basehive/main/compose.one-click.yml), and works anywhere else too:
+
+```sh
+mkdir basehive && cd basehive
+curl -fsSL https://raw.githubusercontent.com/beydah/basehive/main/compose.one-click.yml -o docker-compose.yml
+docker compose up -d
+```
+
+Then open `http://<address of the server>:8000`:
+
+1. **Code and domain.** The code is in the log of the container `basehive` (`docker compose logs basehive`, or "Logs" in the panel of your provider). Only somebody who can read that log can set up the server. Enter a domain that already points to the server, and BaseHive fetches a certificate and moves you to HTTPS.
+2. **Your account.** You become the administrator, with your email address and a password of your own.
+
+You can go on without a domain and add one later under **Server > Address and access**. Until then passwords travel unencrypted, so use that only for a first look.
+
+- The secret of this server is made on the first start and kept in the volume `secret`. Copy it to a safe place: [how](backups.md#what-basehive_secret-protects).
+- Port 8000 stays open as a way in if the domain does not work. Close it in the firewall of your provider when everything runs.
+
+## Coolify
+
+1. **New resource > Docker Compose Empty**, paste [`deploy/coolify.yml`](../deploy/coolify.yml) and save.
+2. Set the domain of the service `basehive`, for example `https://db.example.com:8000`. The port tells Coolify where BaseHive listens; visitors use the normal HTTPS port.
+3. Deploy. User name and password are under **Environment Variables** (`BASEHIVE_ROOT_USER`, `SERVICE_PASSWORD_BASEHIVE`).
+
+Coolify makes the secret and takes care of HTTPS. Keep a copy of `SERVICE_HEX_64_BASEHIVE` outside the server. For updates from the panel, see [updates.md](updates.md#who-installs-it).
+
+## Dokploy
+
+1. **Create service > Compose**, then **Advanced > Import**, and paste the content of [`deploy/dokploy/import.txt`](../deploy/dokploy/import.txt).
+2. Under **Domains**, enter your domain with HTTPS.
+3. Under **Environment**, set `BASEHIVE_URL` to `https://` plus that domain, and deploy. User name (`admin`) and password are there as well.
+
+Keep a copy of `BASEHIVE_SECRET` from the same page outside the server.
 
 ## By hand
 
@@ -73,7 +111,7 @@ Only one name is served. For several domains or wildcard certificates use your o
 
 ## First steps
 
-1. Open the address and sign in with `BASEHIVE_ROOT_USER` and `BASEHIVE_ROOT_PASSWORD`.
+1. Open the address and sign in with `BASEHIVE_ROOT_USER` and `BASEHIVE_ROOT_PASSWORD`, or with the account from the set-up page.
 2. Turn on two-step sign-in in the account menu.
 3. On the **Server** page, decide who may connect, and set up [off-site backups](backups.md#copies-outside-the-server).
 4. Create a project. Its address is `https://<your domain>/p/<project>`.
@@ -147,6 +185,12 @@ networks:
 
 ## Upgrading
 
+The panel tells you about new versions and can [install them for you](updates.md), after a backup. By hand:
+
+- **Coolify, Dokploy:** deploy again.
+- **One click:** use the update button of your provider, or run `docker compose pull && docker compose up -d` in the folder of the compose file.
+- **`install.sh`, or by hand with `.env`:** as follows.
+
 First copy the two volumes as described in [Moving to another server](backups.md#moving-to-another-server): this is the one backup that holds everything, also the team and the settings. Then run the script again, with the same `--dir` if you used one:
 
 ```sh
@@ -177,4 +221,5 @@ docker compose down -v     # also deletes all projects, files AND the backups on
 | The browser warns about the certificate | the domain must already point to this server, with ports 80 and 443 open; see `docker compose logs basehive` |
 | "No access from this connection" | the access settings exclude your address; see [Locked out](configuration.md#locked-out) |
 | The code of the authenticator app is lost | [Reset two-step sign-in](backups.md#lost-phone) |
+| The set-up page does not accept the code | the log shows the current one: `docker compose logs basehive` |
 | `port is already allocated` | another program uses the port; change `BASEHIVE_PORT` and `BASEHIVE_URL` in `.env` |

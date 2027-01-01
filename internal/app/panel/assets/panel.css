@@ -311,6 +311,7 @@ kbd {
   box-shadow: 12px 0 28px rgb(0 0 0 / 0.16);
 }
 .rail a {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 13px;
@@ -3615,4 +3616,32 @@ dialog::backdrop {
     justify-content: flex-start;
     margin-top: 4px;
   }
+}
+
+/* news in the side bar: a newer version is waiting */
+.rail .news {
+  position: absolute;
+  left: 25px;
+  top: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--card);
+}
+.job-log.short {
+  min-height: 0;
+  flex: 1 1 220px;
+}
+.job-log .waiting {
+  color: var(--mute);
+}
+td.single {
+  white-space: nowrap;
+}
+td.telling {
+  min-width: 210px;
+}
+.gate h1 {
+  font-size: 17px;
 }

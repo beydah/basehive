@@ -606,10 +606,59 @@ const DELETE = {
   "/queries/:": removeFrom("/queries"),
   "/backups/:": removeFrom("/backups", "backup.delete"),
 };
+const ago = (hours) => new Date(Date.now() - hours * 3600e3).toISOString();
+const connected = (p) =>
+  p.ref === "demo-shop"
+    ? [
+        {
+          id: "6f1d2c9a-0000-4000-8000-000000000001",
+          provider: "vercel",
+          target: "team_demo/prj_demo",
+          name: "demo-shop-web",
+          settings: {
+            url: "",
+            names: {
+              url: ["NEXT_PUBLIC_SUPABASE_URL"],
+              publishable: ["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"],
+              secret: [],
+            },
+            deploy: true,
+          },
+          status: "ok",
+          error: null,
+          created_by: "Ada",
+          created_at: ago(200),
+          synced_at: ago(30),
+        },
+      ]
+    : [];
+const updates = () => ({
+  version: "0.3.0",
+  enabled: true,
+  checked_at: ago(5),
+  error: "",
+  newer: [],
+  settings: { auto: "fixes", installer: "coolify", url: "https://coolify.example.com", target: "k4s8wc0demo" },
+  has_token: true,
+  night: { hour: 3, zone: "Europe/Berlin" },
+  history: [
+    {
+      id: 1,
+      from_version: "0.2.0",
+      to_version: "0.3.0",
+      started_by: "Ada",
+      status: "ok",
+      error: null,
+      started_at: ago(400),
+    },
+  ],
+  helper_seen: null,
+  suggested: null,
+});
 const AI = aiRoutes(note, async () => (await server)["/me"]),
   ROUTES = {
     ...AI,
-    GET: { ...GET, ...AI.GET },
+    GET: { ...GET, ...AI.GET, "/connections": connected },
     POST: { ...POST, ...AI.POST },
     DELETE: { ...DELETE, ...AI.DELETE },
   };
@@ -657,6 +706,13 @@ async function answerServer(path, { method, query, body }) {
     const [hour] = usage("demo-shop", 2);
     return { ...answers[path], requests: { hour: hour.requests, errors: hour.errors, avg_ms: hour.avg_ms } };
   }
+  if (path === "/updates") return updates();
+  if (path === "/settings")
+    return {
+      ...answers[path],
+      timezone: updates().night.zone,
+      address: { url: "https://db.example.com", domain: "", fixed: true },
+    };
   if (path === "/audit" && query.get("before")) return [];
   return answers[path] ?? unknown(path);
 }

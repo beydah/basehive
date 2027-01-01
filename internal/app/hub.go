@@ -40,6 +40,13 @@ type Hub struct {
 	backup                         backupState
 	offsiteBusy                    sync.Mutex
 	offsiteWake                    chan struct{}
+	updates                        updateBook
+	night                          atomic.Pointer[night]
+	nightWake, connectionWake      chan struct{}
+	connecting                     sync.Map      // id of a connected app -> *sync.Mutex
+	setup                          atomic.Bool   // there is no administrator yet
+	again                          chan struct{} // the process should start again, with a new address
+	certificate                    atomic.Pointer[Certificate]
 	stats                          stats
 	hashSlots                      chan struct{}
 	apiSlots                       chan struct{} // data requests running at the same time across all projects
@@ -319,7 +326,7 @@ func NewHub(ctx context.Context, cfg *Config) (*Hub, http.Handler, error) {
 		return nil, nil, err
 	}
 	h := &Hub{cfg: cfg, db: db, ctx: ctx, byRef: map[string]*slot{}, hashSlots: make(chan struct{}, 2), apiSlots: make(chan struct{}, 48), started: time.Now(),
-		limAdmin: NewLimiter(5, 15*time.Minute), limInvite: NewLimiter(20, 15*time.Minute), backup: backupState{make(chan struct{}, 1)}, offsiteWake: make(chan struct{}, 1)}
+		limAdmin: NewLimiter(5, 15*time.Minute), limInvite: NewLimiter(20, 15*time.Minute), backup: backupState{make(chan struct{}, 1)}, offsiteWake: make(chan struct{}, 1), nightWake: make(chan struct{}, 1), connectionWake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
 	if err := waitDB(ctx, db); err != nil {
 		return nil, nil, err
 	}
@@ -333,7 +340,7 @@ func NewHub(ctx context.Context, cfg *Config) (*Hub, http.Handler, error) {
 	if _, err := db.Exec(ctx, "update projects set status = 'failed', error = 'Setup was interrupted (the server restarted). Delete it and try again.' where status = 'creating'; update backups set status = 'fail', error = 'interrupted', finished_at = now() where status = 'running'"); err != nil {
 		return nil, nil, err
 	}
-	for _, f := range []func(context.Context) error{h.endOldRootSessions, h.loadProjects, h.agents.loadFrom(db), h.loadAccess} {
+	for _, f := range []func(context.Context) error{h.loadAddress, h.openSetup, h.endOldRootSessions, h.loadProjects, h.agents.loadFrom(db), h.loadAccess, h.loadNight, h.openUpdates} {
 		if err := f(ctx); err != nil {
 			return nil, nil, err
 		}
@@ -343,6 +350,8 @@ func NewHub(ctx context.Context, cfg *Config) (*Hub, http.Handler, error) {
 	go h.offsiteLoop(ctx)
 	go h.housekeeping(ctx)
 	go h.cronLoop(ctx)
+	go h.updateLoop(ctx)
+	go h.connectionLoop(ctx)
 	go h.warmUp(ctx)
 	return h, h.routes(), nil
 }
@@ -422,6 +431,7 @@ func (h *Hub) housekeeping(ctx context.Context) {
 		h.agents.flush(ctx, h.db)
 		h.flushUsage(ctx)
 		h.jobs.sweep()
+		h.endLateUpdates(ctx)
 		if i%60 != 0 {
 			continue
 		}

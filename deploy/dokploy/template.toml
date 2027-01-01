@@ -1,0 +1,18 @@
+[variables]
+main_domain = "${domain}"
+secret = "${hash:64}"
+root_password = "${password:32}"
+
+[config]
+mounts = []
+
+[[config.domains]]
+serviceName = "basehive"
+port = 8000
+host = "${main_domain}"
+
+[config.env]
+BASEHIVE_URL = "http://${main_domain}"
+BASEHIVE_SECRET = "${secret}"
+BASEHIVE_ROOT_USER = "admin"
+BASEHIVE_ROOT_PASSWORD = "${root_password}"

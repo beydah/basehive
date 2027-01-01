@@ -1762,6 +1762,7 @@ async function backups(c) {
     copied = offsite?.settings.enabled || list.some((x) => x.offsite_at),
     KINDS = {
       nightly: msg("nightly"),
+      update: msg("before an update"),
       manual: msg("manual"),
       deletion: msg("before deletion"),
       import: msg("import"),

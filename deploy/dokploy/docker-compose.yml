@@ -1,0 +1,47 @@
+# BaseHive for Dokploy. The quick way is to import the text in import.txt; see docs/installation.md
+services:
+  basehive:
+    image: ghcr.io/beydah/basehive:latest
+    pull_policy: always   # a new deployment fetches the newest version
+    restart: unless-stopped
+    depends_on:
+      basehive-db:
+        condition: service_healthy
+    environment:
+      BASEHIVE_URL: ${BASEHIVE_URL:?missing}
+      BASEHIVE_SECRET: ${BASEHIVE_SECRET:?missing}
+      BASEHIVE_ROOT_USER: ${BASEHIVE_ROOT_USER:?missing}
+      BASEHIVE_ROOT_PASSWORD: ${BASEHIVE_ROOT_PASSWORD:?missing}
+      BASEHIVE_DB_HOST: basehive-db
+      BASEHIVE_TZ: ${BASEHIVE_TZ:-UTC}
+      BASEHIVE_ACCESS_DEFAULT: ${BASEHIVE_ACCESS_DEFAULT:-all}
+      BASEHIVE_ACCESS_RESET: ${BASEHIVE_ACCESS_RESET:-0}
+      BASEHIVE_UPDATE_CHECK: ${BASEHIVE_UPDATE_CHECK:-on}
+    volumes:
+      - data:/data
+    mem_limit: 640m
+    memswap_limit: 640m
+    pids_limit: 200
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  basehive-db:
+    image: ghcr.io/beydah/basehive-db:latest
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      BASEHIVE_SECRET: ${BASEHIVE_SECRET:?missing}
+    volumes:
+      - pg:/var/lib/postgresql/data
+    shm_size: 256m
+    mem_limit: 1920m
+    pids_limit: 300
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s
+
+volumes:
+  data:
+  pg:

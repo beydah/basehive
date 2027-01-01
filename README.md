@@ -35,7 +35,17 @@ The script creates the folder `~/basehive`, generates all secrets, starts two co
 curl -fsSL https://raw.githubusercontent.com/beydah/basehive/main/install.sh | sh -s -- --domain db.example.com
 ```
 
-Prefer to do it by hand? It is one [`docker-compose.yml`](docker-compose.yml) and one [`.env`](.env.example); see [docs/installation.md](docs/installation.md). Run the same script again to upgrade.
+Or without a terminal:
+
+[![Deploy on Hostinger](https://assets.hostinger.com/vps/deploy.svg)](https://www.hostinger.com/docker-hosting?compose_url=https://raw.githubusercontent.com/beydah/basehive/main/compose.one-click.yml)
+
+| You have | What to do |
+| --- | --- |
+| A VPS from Hostinger, or none yet | Press the button. Open the address of the server with port 8000 and follow [the two steps](docs/installation.md#one-click). |
+| [Coolify](docs/installation.md#coolify) | **New resource > Docker Compose Empty**, paste [`deploy/coolify.yml`](deploy/coolify.yml), deploy. |
+| [Dokploy](docs/installation.md#dokploy) | **Create service > Compose**, then **Advanced > Import** with [`deploy/dokploy/import.txt`](deploy/dokploy/import.txt). |
+
+Prefer to do it by hand? It is one [`docker-compose.yml`](docker-compose.yml) and one [`.env`](.env.example); see [docs/installation.md](docs/installation.md). New versions announce themselves in the panel and can be installed there, [with one click or at night](docs/updates.md).
 
 ## Use it from your app
 
@@ -101,6 +111,8 @@ Checked in December 2026. How our numbers were measured: [docs/benchmarks.md](do
 - **Automation**: message queues, scheduled jobs and signed webhooks with retries.
 - **Agents**: an MCP server (Model Context Protocol, the common way AI tools call other programs) at `/mcp`. An agent key can be limited to one project, to reading, or to an expiry date. OpenAPI and `llms.txt` for everything else.
 - **Safe defaults**: row level security on every new table, sign-up off, a separate Postgres role set for each project, and a database port that is never published. You can add two-step sign-in and an address allow list.
+- **Updates from the panel**, by hand or by themselves at night, always after a backup. BaseHive never gets access to Docker.
+- **Connected apps**: address and keys go straight into the environment variables of your app on [Vercel, Netlify, Coolify or Dokploy](docs/connected-apps.md), and stay up to date.
 - **Sleeping projects**: a project nobody uses closes its connections and wakes up in about 0.1 seconds.
 
 ## Connect an agent
@@ -124,17 +136,18 @@ One Go binary serves the API, the panel, HTTPS and the MCP endpoint. There are [
 
 ## Limits you should know
 
-- **Version 0.2 is a beta.** The API may still change, and there has been **no independent security audit yet**. Keep it behind HTTPS and an allow list, and do not make it the only home of data you cannot lose. See [SECURITY.md](SECURITY.md).
+- **Version 0.3 is a beta.** The API may still change, and there has been **no independent security audit yet**. Keep it behind HTTPS and an allow list, and do not make it the only home of data you cannot lose. See [SECURITY.md](SECURITY.md).
 - One server, one Postgres: no replication, no high availability, no point-in-time recovery.
 - Not supported: your own Edge Functions, GraphQL, SMS sign-in, anonymous users, SAML, image transformations, private realtime channels. Triggers on `auth.users` are not possible.
 - Visitors who are not signed in can only read tables, unless you allow more with a policy template or `grant insert ... to anon`.
 - Only the `public` schema is reachable through the API, plus the queues.
+- Updates and connected apps have been tested against stand-ins for Vercel, Netlify, Dokploy and Hostinger; reports from real accounts are welcome.
 - The AI parts have been tested with a stand-in for the providers and not yet in a large installation.
 
 ## Documentation
 
-**Set it up:** [Installation](docs/installation.md) · [Configuration](docs/configuration.md) · [Backups](docs/backups.md) · [Move from Supabase](docs/import.md)
-**Build with it:** [First app](docs/quickstart.md) · [Sign-in and email](docs/sign-in.md) · [Documents and search](docs/documents.md) · [Memory](docs/memory.md) · [Queues and jobs](docs/queues.md) · [Agents](docs/agents.md)
+**Set it up:** [Installation](docs/installation.md) · [Configuration](docs/configuration.md) · [Updates](docs/updates.md) · [Backups](docs/backups.md) · [Move from Supabase](docs/import.md)
+**Build with it:** [First app](docs/quickstart.md) · [Connected apps](docs/connected-apps.md) · [Sign-in and email](docs/sign-in.md) · [Documents and search](docs/documents.md) · [Memory](docs/memory.md) · [Queues and jobs](docs/queues.md) · [Agents](docs/agents.md)
 **Look it up:** [API](docs/api.md) · [Management API](internal/app/guide.md) · [Benchmarks](docs/benchmarks.md)
 **Understand it:** [Architecture](docs/architecture.md) · [Security](SECURITY.md) · [Development](docs/development.md)
 

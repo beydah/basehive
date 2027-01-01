@@ -67,6 +67,9 @@ func serverTexts(t *testing.T) (needed, known map[string]string) {
 				if id, ok := x.Type.(*ast.Ident); ok && (id.Name == "httpError" || id.Name == "authError") && len(x.Elts) == 3 {
 					need(x.Elts[2])
 				}
+				if id, ok := x.Type.(*ast.Ident); ok && id.Name == "platformError" && len(x.Elts) == 2 {
+					need(x.Elts[1])
+				}
 				if id, ok := x.Type.(*ast.Ident); ok && (id.Name == "aiError" || id.Name == "finding") && len(x.Elts) > 0 {
 					if kv, ok := x.Elts[0].(*ast.KeyValueExpr); ok {
 						need(kv.Value)
@@ -85,6 +88,10 @@ func serverTexts(t *testing.T) (needed, known map[string]string) {
 				switch name {
 				case "say", "bad":
 					need(x.Args[0])
+				case "New", "Errorf": // what went wrong with an update is kept and shown later
+					if (f == "updates.go" || f == "installers.go") && len(x.Args) > 0 && regexp.MustCompile(`^[A-Z]`).MatchString(literal(x.Args[0])) {
+						need(x.Args[0])
+					}
 				case "translate":
 					need(x.Args[1])
 				case "buildMail":

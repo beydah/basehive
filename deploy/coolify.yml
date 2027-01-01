@@ -1,0 +1,54 @@
+# BaseHive for Coolify: New resource > Docker Compose Empty, paste this file, save, set your domain, deploy.
+# Coolify fills in every ${SERVICE_...} value itself. User name and password are then under Environment Variables.
+# Updates from the panel of BaseHive: docs/updates.md
+services:
+  basehive:
+    image: ghcr.io/beydah/basehive:latest
+    restart: unless-stopped
+    depends_on:
+      basehive-db:
+        condition: service_healthy
+    environment:
+      - SERVICE_URL_BASEHIVE_8000
+      - BASEHIVE_URL=${SERVICE_URL_BASEHIVE}
+      - BASEHIVE_SECRET=${SERVICE_HEX_64_BASEHIVE}
+      - BASEHIVE_ROOT_USER=${BASEHIVE_ROOT_USER:-admin}
+      - BASEHIVE_ROOT_PASSWORD=${SERVICE_PASSWORD_BASEHIVE}
+      - BASEHIVE_DB_HOST=basehive-db
+      - BASEHIVE_TZ=${BASEHIVE_TZ:-UTC}
+      - BASEHIVE_ACCESS_DEFAULT=${BASEHIVE_ACCESS_DEFAULT:-all}
+      - BASEHIVE_ACCESS_RESET=${BASEHIVE_ACCESS_RESET:-0}
+      - BASEHIVE_UPDATE_CHECK=${BASEHIVE_UPDATE_CHECK:-on}
+    volumes:
+      - basehive-data:/data
+    healthcheck:
+      test: ["CMD", "basehive", "health"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 60s
+    mem_limit: 640m
+    memswap_limit: 640m
+    pids_limit: 200
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  basehive-db:
+    image: ghcr.io/beydah/basehive-db:latest
+    restart: unless-stopped
+    environment:
+      - BASEHIVE_SECRET=${SERVICE_HEX_64_BASEHIVE}
+    volumes:
+      - basehive-pg:/var/lib/postgresql/data
+    shm_size: 256m
+    mem_limit: 1920m
+    pids_limit: 300
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s
+
+volumes:
+  basehive-data:
+  basehive-pg:

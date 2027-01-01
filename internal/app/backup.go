@@ -29,7 +29,7 @@ import (
 
 type backupState struct{ busy chan struct{} } // one backup at a time: enough disk and CPU for a single project
 
-var backupID = regexp.MustCompile(`^\d{8}T\d{6}-(nightly|manual|import|deletion)$`)
+var backupID = regexp.MustCompile(`^\d{8}T\d{6}-(nightly|manual|import|deletion|update)$`)
 
 func (h *Hub) backupDir(p *Project, id string) string {
 	return filepath.Join(h.projectConfig(p).DataDir, "backups", id)
@@ -207,20 +207,27 @@ func tarDir(src, dst string) (int64, error) {
 	return st.Size(), nil
 }
 
-// pruneBackups keeps the last N nightly backups and the first one of each week (4 weeks); manual ones are never touched.
+// pruneBackups keeps the last N nightly backups and the first one of each week (4 weeks), and the last three made before an
+// update; manual ones are never touched.
 func (h *Hub) pruneBackups(ctx context.Context, p *Project) {
-	rows, err := h.db.Query(ctx, "select id, started_at from backups where project_id = $1 and kind = 'nightly' and status = 'ok' order by started_at desc", p.ID)
+	rows, err := h.db.Query(ctx, "select id, kind, started_at from backups where project_id = $1 and kind in ('nightly', 'update') and status = 'ok' order by started_at desc", p.ID)
 	if err != nil {
 		return
 	}
 	defer rows.Close()
-	i, weeks := 0, map[string]bool{}
+	i, before, weeks := 0, 0, map[string]bool{}
 	var drop []string
 	for rows.Next() {
-		var id string
+		var id, kind string
 		var at time.Time
-		if rows.Scan(&id, &at) != nil {
+		if rows.Scan(&id, &kind, &at) != nil {
 			return
+		}
+		if kind == "update" {
+			if before++; before > 3 {
+				drop = append(drop, id)
+			}
+			continue
 		}
 		y, w := at.ISOWeek()
 		k := fmt.Sprint(y, w)
@@ -244,34 +251,38 @@ func (h *Hub) pruneBackups(ctx context.Context, p *Project) {
 
 func (h *Hub) backupLoop(ctx context.Context) {
 	for {
-		now := time.Now().In(h.cfg.TZ)
-		next := time.Date(now.Year(), now.Month(), now.Day(), h.cfg.BackupHour, 15, 0, 0, h.cfg.TZ)
-		if !next.After(now) {
-			next = next.AddDate(0, 0, 1)
-		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Until(next)):
+		case <-h.nightWake: // another hour or time zone was saved
+			continue
+		case <-time.After(time.Until(h.night.Load().next(time.Now()))):
 		}
-		h.nightly(ctx)
+		h.nightlyUpdate(ctx, h.backupAll(ctx, "nightly", "scheduler"))
 	}
 }
 
-// nightly backs up the projects one by one; it waits for a manual backup that is still running.
-func (h *Hub) nightly(ctx context.Context) {
+// backupAll backs up the control database and the projects one by one; it waits for a manual backup that is still running.
+// One failure does not stop the others.
+func (h *Hub) backupAll(ctx context.Context, kind, actor string) error {
 	h.backup.busy <- struct{}{}
 	defer func() { <-h.backup.busy }()
+	var failed error
 	if err := h.backupControl(ctx); err != nil {
 		slog.Error("control database backup failed", "error", err)
-		h.auditAs(ctx, nil, "scheduler", "backup.control", "", nil, err)
+		h.auditAs(ctx, nil, actor, "backup.control", "", nil, err)
+		failed = fmt.Errorf("control database: %w", err)
 	}
 	for _, x := range h.slots() {
 		if p := x.meta.Load(); p.Status == "active" || p.Status == "paused" {
-			id, err := h.backupProject(ctx, p, "nightly")
-			h.auditAs(ctx, p, "scheduler", "backup.create", id, nil, err)
+			id, err := h.backupProject(ctx, p, kind)
+			h.auditAs(ctx, p, actor, "backup.create", id, nil, err)
+			if err != nil && failed == nil {
+				failed = fmt.Errorf("project %s: %w", p.Ref, err)
+			}
 		}
 	}
+	return failed
 }
 
 // backupControl dumps the project list, the team and the activity log; keeps the last 14 days.

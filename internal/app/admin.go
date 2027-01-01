@@ -372,6 +372,7 @@ func (s *Server) adminRoutes() http.Handler {
 	s.documentRoutes(h)
 	s.memoryRoutes(h)
 	s.queueRoutes(h)
+	s.connectionRoutes(h)
 	h("GET /openapi", "read", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
 		tables, funcs, err := s.reachable(ctx, "service_role")
 		return openAPI(s.project().Name, s.cfg.URL, tables, funcs), err

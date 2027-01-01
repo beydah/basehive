@@ -199,7 +199,7 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.limAdmin.Hit(ipKey)
-		if !strings.EqualFold(in.User, h.cfg.RootUser) { // the root account must not be locked out from outside: only the address limit protects it
+		if !strings.EqualFold(in.User, h.cfg.RootUser) || in.User == "" { // the root account must not be locked out from outside: only the address limit protects it
 			h.limAdmin.Hit("u:" + strings.ToLower(clipText(in.User, 200)))
 		}
 		h.auditAs(r.Context(), nil, "unknown", "auth.login_failed", "", nil, err)
@@ -234,7 +234,7 @@ func (h *Hub) checkLogin(ctx context.Context, user, pass string) (member, name s
 	eq := func(a, b string) int {
 		return subtle.ConstantTimeCompare(derive(h.cfg.Master, "cmp:"+a), derive(h.cfg.Master, "cmp:"+b))
 	}
-	root := eq(user, h.cfg.RootUser)&eq(pass, h.cfg.RootPassword) == 1
+	root := eq(user, h.cfg.RootUser)&eq(pass, h.cfg.RootPassword) == 1 && h.cfg.RootUser != "" // without a root account, two empty fields must not match
 	hash := h.dummyHash
 	if !root && strings.Contains(user, "@") {
 		var ph *string
@@ -510,6 +510,17 @@ func (h *Hub) memberRoutes(on func(pattern, scope string, fn adminFn)) {
 	})
 }
 
+// memberPassword checks a new password and returns what is stored of it.
+func (h *Hub) memberPassword(p string) (string, error) {
+	if len([]rune(p)) < 12 || len(p) > 72 {
+		return "", &httpError{400, "weak_password", "The password must have at least 12 characters"}
+	}
+	h.hashSlots <- struct{}{}
+	defer func() { <-h.hashSlots }()
+	b, err := bcrypt.GenerateFromPassword([]byte(p), 11)
+	return string(b), err
+}
+
 // acceptInvite handles an invitation link: without a password it only tells whom it belongs to, with one it stores it and signs in.
 func (h *Hub) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -541,25 +552,21 @@ func (h *Hub) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"name": name, "email": email})
 		return
 	}
-	if len([]rune(in.Password)) < 12 || len(in.Password) > 72 {
-		adminFail(w, &httpError{400, "weak_password", "The password must have at least 12 characters"})
+	ph, err := h.memberPassword(in.Password)
+	if err != nil {
+		adminFail(w, err)
 		return
 	}
-	h.hashSlots <- struct{}{}
-	ph, err := bcrypt.GenerateFromPassword([]byte(in.Password), 11)
-	<-h.hashSlots
-	if err == nil {
-		err = pgx.BeginFunc(r.Context(), h.db, func(tx pgx.Tx) error {
-			t, err := tx.Exec(r.Context(), "update members set password_hash = $2, invite_hash = null, invite_expires = null where id = $1 and invite_hash = $3", id, string(ph), hashToken(in.Token))
-			if err == nil && t.RowsAffected() == 0 { // the same invitation was used twice at the same moment
-				err = &httpError{404, "invite_invalid", "This invitation link has already been used"}
-			}
-			if err == nil {
-				_, err = tx.Exec(r.Context(), "delete from sessions where member_id = $1", id)
-			}
-			return err
-		})
-	}
+	err = pgx.BeginFunc(r.Context(), h.db, func(tx pgx.Tx) error {
+		t, err := tx.Exec(r.Context(), "update members set password_hash = $2, invite_hash = null, invite_expires = null where id = $1 and invite_hash = $3", id, ph, hashToken(in.Token))
+		if err == nil && t.RowsAffected() == 0 { // the same invitation was used twice at the same moment
+			err = &httpError{404, "invite_invalid", "This invitation link has already been used"}
+		}
+		if err == nil {
+			_, err = tx.Exec(r.Context(), "delete from sessions where member_id = $1", id)
+		}
+		return err
+	})
 	h.auditAs(r.Context(), nil, name, "member.password", email, nil, err)
 	if err != nil {
 		adminFail(w, err)

@@ -14,12 +14,14 @@ const setting = (k) => process.env[k] ?? envText.match(new RegExp(`^${k}=(.*)$`,
 export const BASE = setting("BASEHIVE_URL"); // panel and management
 export const PROJECT = setting("BASEHIVE_TEST_PROJECT") || "main"; // the project the tests run in
 export const API_URL = `${BASE}/p/${PROJECT}`; // the address applications see
-const GLOBAL_PATH = /^\/(settings|backups\/orphans|me|guide|login|logout|server|projects|members|agents|jobs|invite)\b/; // paths above projects
+const GLOBAL_PATH =
+  /^\/(settings|backups\/orphans|me|guide|login|logout|server|projects|members|agents|jobs|invite|updates|setup)\b/; // paths above projects
 export const root = { user: setting("BASEHIVE_ROOT_USER"), password: setting("BASEHIVE_ROOT_PASSWORD") };
 export const suffix = randomBytes(4).toString("hex");
 
 let session;
-export async function admin(path, { method = "GET", body, token, headers = {}, raw } = {}) {
+/** Calls the management API. Paths below a project mean the test project; server: true asks the server itself. */
+export async function admin(path, { method = "GET", body, token, headers = {}, raw, server } = {}) {
   if (!token) {
     session ??= fetch(`${BASE}/admin/v1/login`, {
       method: "POST",
@@ -30,7 +32,7 @@ export async function admin(path, { method = "GET", body, token, headers = {}, r
     });
     token = await session;
   }
-  const r = await fetch(`${BASE}/admin/v1${GLOBAL_PATH.test(path) ? "" : `/projects/${PROJECT}`}${path}`, {
+  const r = await fetch(`${BASE}/admin/v1${server || GLOBAL_PATH.test(path) ? "" : `/projects/${PROJECT}`}${path}`, {
     method,
     headers: { authorization: `Bearer ${token}`, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),

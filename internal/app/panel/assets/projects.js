@@ -589,7 +589,7 @@ export async function newProjectDialog(preset = {}) {
             list.map((x) => [
               x.id,
               formatDate(x.finished_at),
-              `${{ nightly: msg("nightly backup"), manual: msg("manual backup"), deletion: msg("before deletion") }[x.kind] ?? x.kind}, ${formatBytes(x.bytes)}`,
+              `${{ nightly: msg("nightly backup"), manual: msg("manual backup"), deletion: msg("before deletion"), update: msg("before an update") }[x.kind] ?? x.kind}, ${formatBytes(x.bytes)}`,
             ]),
             preset.archive ?? list[0].id,
           )

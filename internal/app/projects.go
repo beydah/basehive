@@ -483,7 +483,14 @@ func (h *Hub) swap(ctx context.Context, a, b *slot) error {
 				if _, err := tx.Exec(ctx, "insert into member_projects select member_id, case when project_id = $1 then $2::uuid else $1::uuid end, role from swapped", pa.ID, pb.ID); err != nil {
 					return err
 				}
-				_, err := tx.Exec(ctx, "update agent_keys set project_id = case when project_id = $1 then $2::uuid else $1::uuid end where project_id in ($1, $2)", pa.ID, pb.ID)
+				if _, err := tx.Exec(ctx, "update agent_keys set project_id = case when project_id = $1 then $2::uuid else $1::uuid end where project_id in ($1, $2)", pa.ID, pb.ID); err != nil {
+					return err
+				}
+				// Connected apps belong to the address as well. Without a known address connectionLoop looks after their keys
+				if _, err := tx.Exec(ctx, "set constraints connections_target_key deferred"); err != nil {
+					return err
+				}
+				_, err := tx.Exec(ctx, `update connections set project_id = case when project_id = $1 then $2::uuid else $1::uuid end, settings = settings || '{"address": ""}' where project_id in ($1, $2)`, pa.ID, pb.ID)
 				return err
 			})
 			if err != nil {
@@ -495,6 +502,10 @@ func (h *Hub) swap(ctx context.Context, a, b *slot) error {
 			}
 			h.cron.drop(pa.ID)
 			h.cron.drop(pb.ID)
+			select {
+			case h.connectionWake <- struct{}{}:
+			default:
+			}
 			return errors.Join(h.loadProjects(ctx), h.agents.loadFrom(h.db)(ctx))
 		})
 	})

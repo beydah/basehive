@@ -34,6 +34,7 @@ BaseHive is a beta. Its security has been tested by its author and by automated 
 - Access can be limited to IP addresses, or to the inside of the server, separately for the panel and the app API.
 - A strict content security policy; the panel loads nothing from other servers.
 - Changes are written to an activity log.
+- A server without an administrator can only be set up with a code from its log, so a stranger who finds it first cannot take it over.
 
 **Documents and the memory of agents**
 
@@ -46,19 +47,21 @@ BaseHive is a beta. Its security has been tested by its author and by automated 
 - The database port is not published. The Postgres superuser can only be reached from inside the database container.
 - The app container runs without root rights, with a read-only file system and without Linux capabilities.
 - Webhooks, email servers, sign-in providers and AI providers cannot be used to reach private networks, except for the hosts the administrator of the server allows.
-- Stored credentials (email password, client secrets, keys of AI providers and of the backup bucket) are encrypted with keys derived from `BASEHIVE_SECRET`.
+- BaseHive has no access to Docker. To install an update it names a version number; a tool of your choice does the rest. The key for that tool should be able to start deployments and nothing else.
+- Stored credentials (email password, client secrets, keys of AI providers, of the backup bucket, of the tool that installs updates, of connected apps) are encrypted with keys derived from `BASEHIVE_SECRET`.
 
 ## What it does not protect against
 
 - **The administrator of the server.** Whoever can read `.env` or use Docker on the machine can read everything.
 - **One project slowing down the others.** All projects share one Postgres server, its memory and its processor.
 - **Instructions hidden in data.** A document, a row or a memory can contain sentences that try to steer an AI agent. Give agents small permissions, and do not let them act on text from strangers without a person looking.
+- **A taken-over release.** Automatic updates run whatever this project publishes. If you want to look first, leave them off; they are off by default.
 - **Plain HTTP.** Without HTTPS passwords and keys can be read on the way.
 - **Backups on the server** are not encrypted. Copies in a bucket are, unless you turn it off.
 
 ## Before you use it for real
 
-1. Use HTTPS: `--domain` in the installer, or your own reverse proxy or tunnel. Never publish port 8000 to the internet.
+1. Use HTTPS: `--domain` in the installer, or your own reverse proxy or tunnel. Do not leave port 8000 open to the internet. A one-click installation opens it for the set-up: close it in the firewall of your provider once HTTPS works.
 2. Turn on two-step sign-in for the root administrator and the team.
 3. Limit access to the panel to the addresses that need it.
 4. Fix everything the advisor of each project marks as critical.

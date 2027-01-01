@@ -39,6 +39,12 @@ Because the system tables belong to another role, a migration or an agent cannot
 
 Webhooks, emails, vectors and file deletion follow the same pattern: a trigger or a request writes a line into a table, in the same transaction as the change. A worker picks it up, tries again with growing pauses and gives up visibly. Nothing is lost when the server restarts in between.
 
+## Updates
+
+BaseHive only says which version it wants. Whoever runs the containers fetches the images: Coolify, Dokploy or Hostinger through their API, or a small script of the host that asks once a minute. The container never gets the Docker socket, because that would make a mistake in BaseHive a way into the whole machine.
+
+So nobody can promise in advance that an update worked. It is written down before it starts, and the new version crosses it off when it comes up with the right number. If that does not happen within 15 minutes, the update has failed, and the panel says so. See [updates.md](updates.md).
+
 ## Five dependencies
 
 | Dependency | What for | Why not our own |

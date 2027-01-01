@@ -16,7 +16,8 @@
 - [Queues and jobs](docs/queues.md): pgmq commands, scheduled jobs, webhooks
 - [Connect an agent](docs/agents.md): MCP, permissions, tools
 - [Sign-in and email](docs/sign-in.md), [Backups](docs/backups.md), [Move from Supabase](docs/import.md)
-- [Installation](docs/installation.md), [Configuration](docs/configuration.md)
+- [Installation](docs/installation.md) (script, one click, Coolify, Dokploy), [Updates](docs/updates.md), [Configuration](docs/configuration.md)
+- [Connected apps](docs/connected-apps.md): address and keys for apps on Vercel, Netlify, Coolify, Dokploy
 
 ## Working on the code
 

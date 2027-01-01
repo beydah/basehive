@@ -49,7 +49,7 @@ jobs:
           cache: npm
           cache-dependency-path: tests/package-lock.json
       - name: Formatting
-        run: npx --yes prettier@3.10.3 --check internal/app/panel/index.html "internal/app/panel/assets/*.{js,css}" "tests/*.{js,mjs}" "demo/*.{js,mjs}"
+        run: npx --yes prettier@3.10.3 --check internal/app/panel/index.html "internal/app/panel/assets/*.{js,css}" "tests/*.{js,mjs}" "demo/*.{js,mjs}" "deploy/**/*.mjs"
       - name: Mistakes
         run: npx --yes eslint@10.17.0 -c tests/eslint.config.mjs internal/app/panel/assets tests demo/*.js demo/*.mjs
       - run: npm ci --ignore-scripts
@@ -68,6 +68,7 @@ jobs:
       BASEHIVE_S3_INNER_URL: http://basehive-s3:9000
       BASEHIVE_SOURCE: postgresql://postgres:import-test-password@basehive-source:5432/postgres?sslmode=disable
       BASEHIVE_PGRST_URL: http://localhost:8094
+      BASEHIVE_CONTAINER: basehive-basehive-1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,6 +127,10 @@ jobs:
           docker compose up -d --no-build --wait --wait-timeout 180
           curl -fsS http://localhost:8097/health
           curl -fsS http://localhost:8097/p/main/auth/v1/health
+      - name: Installation without settings
+        run: |
+          docker compose down
+          sh tests/one-click.sh
       - name: Logs
         if: failure()
         run: docker compose logs --tail 200
@@ -154,7 +159,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: shellcheck -S warning install.sh tests/*.sh
+      - run: shellcheck -S warning install.sh update.sh tests/*.sh
       - name: Build the images under their published names
         run: |
           docker build -q -t ghcr.io/beydah/basehive:0.0.0-ci --build-arg VERSION=0.0.0-ci .
@@ -164,6 +169,18 @@ jobs:
           sh install.sh --dir "$DIR" --port 8123 --version 0.0.0-ci
           curl -fsS http://localhost:8123/health | grep '"version":"0.0.0-ci"'
           [ "$(stat -c %a "$DIR/.env")" = 600 ]
+      - name: An update that the panel asked for
+        working-directory: ${{ github.workspace }}/../installed
+        run: |
+          sh update.sh                  # nobody asked for one
+          [ ! -e update.log ]
+          docker compose exec -T basehive sh -c 'echo 0.0.1 >/data/update-request'
+          sh update.sh
+          grep 'is running' update.log
+          docker compose exec -T basehive sh -c '[ ! -e /data/update-request ]'
+          docker compose exec -T basehive sh -c 'echo 0.0.1 >/data/update-request'
+          BASEHIVE_SOURCE_DIR=/nowhere sh update.sh
+          docker compose exec -T basehive sh -c '[ -s /data/update-failed ]'
       - name: Run it again, piped
         run: |
           before=$(sha256sum "$DIR/.env")

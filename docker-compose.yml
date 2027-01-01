@@ -18,6 +18,7 @@ services:
       BASEHIVE_ROOT_PASSWORD: ${BASEHIVE_ROOT_PASSWORD:?missing in .env}
       BASEHIVE_URL: ${BASEHIVE_URL:?missing in .env}
       BASEHIVE_DB_HOST: basehive-db
+      BASEHIVE_VERSION: ${BASEHIVE_VERSION:-latest}   # a fixed version is not offered updates
     ports:
       - "${BASEHIVE_PORT:-127.0.0.1:8000}:8000"
     volumes:

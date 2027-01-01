@@ -4,7 +4,7 @@
 
 | Path | Content |
 | --- | --- |
-| `cmd/basehive` | entry point: `serve`, `health`, `reset-2fa`, `decrypt` |
+| `cmd/basehive` | entry point: `serve`, `health`, `reset-2fa`, `decrypt`, `update-wanted`, `update-done`, `update-failed` |
 | `internal/rest` | parser for the PostgREST query language and SQL builder |
 | `internal/app` | everything else: projects, team, sign-in, files, realtime, management API, jobs, webhooks, queues, vectors, memory, MCP, backups, import, certificates |
 | `internal/ws` | WebSocket server (RFC 6455) |
@@ -15,6 +15,7 @@
 | `db` | the Postgres 17 image: roles, extensions, project template |
 | `tests` | tests against a running server, with the unmodified `@supabase/supabase-js`; also runs the examples in `docs` |
 | `demo` | the panel with recorded data, for the public demo |
+| `deploy` | files for Coolify and Dokploy |
 
 ## Run it locally
 
@@ -51,7 +52,7 @@ node --test rest.test.mjs         # one file
 node --test texts.test.mjs panel.test.mjs   # these two need no server
 ```
 
-The tests read the address and the root password from `../.env`, create the project `main` if it is missing, and clean up after themselves. They need the free port 8095 on your computer: a stand-in for Google and GitHub listens there.
+The tests read the address and the root password from `../.env`, create the project `main` if it is missing, and clean up after themselves. They need the free ports 8091, 8095 and 8096 on your computer: stand-ins for Vercel, Netlify and Hostinger, for Google and GitHub, and for the list of releases listen there.
 
 Three groups are skipped unless you start their counterparts. With the shell variables from above, in the root of the repository:
 
@@ -83,6 +84,8 @@ export BASEHIVE_SOURCE='postgresql://postgres:import-test-password@basehive-sour
 export BASEHIVE_PGRST_URL=http://localhost:8094
 ```
 
+One more test restarts the server to see an update arrive. It runs when `BASEHIVE_CONTAINER` names the app container, for example `basehive-dev-basehive-1`. The other tests do not like that, so add `--test-concurrency=1`.
+
 The role has a name that ends in `_api` because the database only lets such names in (`db/pg_hba.conf`). Remove the three with `docker rm -f basehive-s3 basehive-source basehive-postgrest`.
 
 In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of the `docker` commands, so that container paths stay as they are.
@@ -103,6 +106,16 @@ sh tests/autobahn.sh
 sh tests/acme.sh
 ```
 
+## One click
+
+Starts `compose.one-click.yml` with empty volumes and goes through the set-up, with the images `basehive:local` and `basehive-db:local`:
+
+```sh
+sh tests/one-click.sh
+```
+
+After a change in `deploy/dokploy`, run `node deploy/dokploy/build.mjs`; it writes `import.txt` anew.
+
 ## Other checks
 
 These run for every pull request too:
@@ -112,7 +125,7 @@ gofmt -l cmd internal
 go vet ./...
 go test ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-npx prettier@3.10.3 --check "internal/app/panel/index.html" "internal/app/panel/assets/*.{js,css}" "tests/*.{js,mjs}" "demo/*.{js,mjs}"
+npx prettier@3.10.3 --check "internal/app/panel/index.html" "internal/app/panel/assets/*.{js,css}" "tests/*.{js,mjs}" "demo/*.{js,mjs}" "deploy/**/*.mjs"
 npx eslint@10.17.0 -c tests/eslint.config.mjs internal/app/panel/assets tests demo/*.js demo/*.mjs
 ```
 
@@ -130,6 +143,8 @@ For the server, in development only:
 | --- | --- |
 | `BASEHIVE_PANEL_DIR` | read the panel from this folder instead of the binary |
 | `BASEHIVE_OAUTH_TEST_URL` | send Google and GitHub sign-ins to this address instead |
+| `BASEHIVE_UPDATE_URL` | read the list of releases from this address instead |
+| `BASEHIVE_PLATFORM_TEST_URL` | talk to this address instead of Vercel, Netlify and Hostinger |
 | `BASEHIVE_ALLOW_PRIVATE_HOSTS` | `1` allows webhooks, email servers and AI providers in private networks; see [configuration.md](configuration.md#access) |
 
 For the tests:
@@ -144,6 +159,7 @@ For the tests:
 | `BASEHIVE_SOURCE` | empty: skipped | connection string of the import source |
 | `BASEHIVE_PGRST_URL` | empty: skipped | address of PostgREST |
 | `BASEHIVE_PANEL` | `internal/app/panel/assets` | folder with the panel files to check |
+| `BASEHIVE_CONTAINER` | empty: skipped | name of the app container, for the test that restarts it |
 | `BASEHIVE_HOLD` | empty | milliseconds `benchmark.mjs` keeps its connections open at the end |
 
 ## Translations
@@ -175,8 +191,8 @@ A new text in the panel goes through `msg("...")`, written out where it is used,
 
 ## Releasing
 
-1. Move the entries in `CHANGELOG.md` below a heading with the version and the date.
-2. Tag the commit: `git tag v0.2.0 && git push origin v0.2.0`.
+1. Move the entries in `CHANGELOG.md` below a heading with the version and the date. People read them in the panel before they update. If a version wants something done by hand, put it under the heading `### Before you upgrade`: then it is never installed automatically.
+2. Tag the commit: `git tag v0.3.0 && git push origin v0.3.0`.
 
 The release workflow runs all checks, publishes the images for x86 and ARM, and creates the GitHub release with the text from the changelog. Afterwards try `docker pull ghcr.io/beydah/basehive` and `docker pull ghcr.io/beydah/basehive-db` without being signed in.
 

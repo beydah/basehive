@@ -26,6 +26,7 @@ func (h *Hub) adminRoutes(m *http.ServeMux) {
 	}
 	m.HandleFunc("POST "+adminBase+"/login", h.login)
 	m.HandleFunc("POST "+adminBase+"/invite", h.acceptInvite)
+	h.setupRoutes(m, on)
 	m.HandleFunc(adminBase+"/", func(w http.ResponseWriter, r *http.Request) {
 		adminFail(w, &httpError{404, "not_found", "There is no such address; GET /admin/v1/guide lists them all"})
 	})
@@ -47,6 +48,9 @@ func (h *Hub) adminRoutes(m *http.ServeMux) {
 				return nil, err
 			}
 			out["second_factor"] = on
+			if l := h.newerReleases(); len(l) > 0 && slices.Contains(p.Scopes, "server") {
+				out["update"] = l[0].Version
+			}
 		}
 		if p.project != "" {
 			if x := h.slotByID(p.project); x != nil {
@@ -64,6 +68,7 @@ func (h *Hub) adminRoutes(m *http.ServeMux) {
 	h.memberRoutes(on)
 	h.secondFactorRoutes(on)
 	h.offsiteRoutes(on)
+	h.updateRoutes(on)
 
 	// Agent keys that work in every project (administrators only)
 	on("GET /agents", "server", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
@@ -96,9 +101,9 @@ func (h *Hub) adminRoutes(m *http.ServeMux) {
 	on("GET /server", "server", h.serverOverview)
 	on("GET /settings", "server", func(ctx context.Context, p *principal, r *http.Request, w http.ResponseWriter) (any, error) {
 		c := clientFrom(ctx)
-		return map[string]any{"access": h.access.Load(), "access_reset": h.cfg.AccessReset, "your_ip": c.IP.String(),
+		return map[string]any{"access": h.access.Load(), "access_reset": h.cfg.AccessReset, "address": map[string]any{"url": h.cfg.URL, "domain": h.cfg.Domain, "fixed": h.cfg.AddressFixed}, "your_ip": c.IP.String(),
 			"via": []string{"direct", "proxy", "external"}[c.Via], "url": h.cfg.URL, "max_rows": h.cfg.MaxRows, "max_upload_mb": h.cfg.MaxUpload >> 20,
-			"backup_hour": h.cfg.BackupHour, "backup_keep": h.cfg.BackupKeep, "max_projects": h.cfg.MaxProjects, "idle_minutes": int(h.cfg.IdleAfter.Minutes()), "trash_days": h.cfg.TrashDays}, nil
+			"backup_hour": h.night.Load().Hour, "timezone": h.night.Load().Zone, "backup_keep": h.cfg.BackupKeep, "max_projects": h.cfg.MaxProjects, "idle_minutes": int(h.cfg.IdleAfter.Minutes()), "trash_days": h.cfg.TrashDays}, nil
 	})
 	on("PUT /settings/access", "server", h.putAccess)
 }

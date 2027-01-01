@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { admin, BASE, suffix, until } from "./helpers.mjs";
 
@@ -47,7 +48,9 @@ test("links between the pages lead somewhere", () => {
 });
 
 test("every setting is documented, and every documented setting exists", () => {
-  const code = ["config.go", "webhook.go", "oauth.go", "panel.go"].map((f) => read("internal/app/" + f)).join("\n"),
+  const code = ["config.go", "webhook.go", "oauth.go", "panel.go", "platforms.go"]
+      .map((f) => read("internal/app/" + f))
+      .join("\n"),
     compose = read("docker-compose.yml") + read("compose.https.yml"),
     exists = new Set([
       ...[...code.matchAll(/\benv(?:Int)?\("([A-Z_]+)"/g)].map((m) => "BASEHIVE_" + m[1]),
@@ -72,6 +75,15 @@ test("every setting is documented, and every documented setting exists", () => {
     "does not exist",
   );
   for (const x of read(".env.example").match(/BASEHIVE_[A-Z_]+(?==)/g)) assert.ok(named.has(x), x);
+});
+
+test("the files for one-click installers are ready to use", async () => {
+  const { importText } = await import(pathToFileURL(join(ROOT, "deploy/dokploy/build.mjs")));
+  assert.equal(read("deploy/dokploy/import.txt").trim(), importText().trim(), "run node deploy/dokploy/build.mjs");
+  assert.ok(read("compose.one-click.yml").length < 8192, "the API of Hostinger takes at most 8192 characters");
+  for (const f of ["compose.one-click.yml", "deploy/coolify.yml", "deploy/dokploy/docker-compose.yml"])
+    for (const image of ["basehive", "basehive-db"])
+      assert.match(read(f), new RegExp(`image: ghcr\\.io/beydah/${image}:latest\\n`), f);
 });
 
 test("the list of agent tools and permissions is complete", () => {

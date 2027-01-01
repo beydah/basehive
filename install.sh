@@ -20,6 +20,9 @@ Usage: install.sh [options]
   --domain DOMAIN    turn on HTTPS for this domain; ports 80 and 443 must be reachable
   --version VERSION  install this version, for example 0.2.0 (default: the latest release)
   --no-start         write the files, but do not start anything
+  --auto-update      let BaseHive install new versions when an administrator asks for it in the panel;
+                     adds a small job to this machine that looks every minute
+  --no-auto-update   remove that job again
   --help             show this text
 
 Run it again to upgrade. Data and .env are kept; --port, --domain and --version only count for a new installation.
@@ -124,6 +127,30 @@ local_address() {
   say "http://$bind"
 }
 
+# auto_update on|off: a job that runs update.sh every minute. BaseHive itself never gets access to Docker.
+auto_update() {
+  name=basehive-update unit=/etc/systemd/system/basehive-update
+  if [ "$(id -u)" = 0 ] && [ -d /run/systemd/system ]; then
+    if [ "$1" = off ]; then
+      systemctl disable --now $name.timer >/dev/null 2>&1 || true
+      rm -f $unit.service $unit.timer
+    else
+      printf '%s\n' '[Unit]' 'Description=Install a new version of BaseHive when its panel asks for it' '[Service]' 'Type=oneshot' "ExecStart=/bin/sh \"$dir/update.sh\"" >$unit.service
+      printf '%s\n' '[Unit]' 'Description=Look every minute for the wish to update BaseHive' '[Timer]' 'OnBootSec=2min' 'OnUnitInactiveSec=1min' '[Install]' 'WantedBy=timers.target' >$unit.timer
+      systemctl daemon-reload && systemctl enable --now $name.timer >/dev/null 2>&1 || die "The systemd timer could not be started"
+    fi
+    systemctl daemon-reload
+  elif command -v crontab >/dev/null 2>&1; then
+    {
+      crontab -l 2>/dev/null | grep -vF "$dir/update.sh" || true
+      [ "$1" = off ] || printf '%s\n' "* * * * * /bin/sh '$dir/update.sh' >/dev/null 2>&1"
+    } | crontab - || die "The crontab could not be changed"
+  else
+    die "This machine has neither systemd (as root) nor crontab. Run this every minute in another way: sh $dir/update.sh"
+  fi
+  if [ "$1" = off ]; then say "New versions are no longer installed from the panel"; else say "New versions can now be installed from the panel: Server > Updates"; fi
+}
+
 # wait_for ADDRESS SECONDS
 wait_for() {
   end=$(($(date +%s) + $2))
@@ -134,7 +161,7 @@ wait_for() {
 }
 
 main() {
-  dir=${HOME:-.}/basehive port=8000 domain='' version='' start=1
+  dir=${HOME:-.}/basehive port=8000 domain='' version='' start=1 updates=''
   source_dir=${BASEHIVE_SOURCE_DIR:-} # for tests: copy the files from this folder and use images that are already here
   options=''
   while [ $# -gt 0 ]; do
@@ -150,6 +177,8 @@ main() {
         shift 2
         ;;
       --no-start) start='' && shift ;;
+      --auto-update) updates=on && shift ;;
+      --no-auto-update) updates=off && shift ;;
       -h | --help) usage && exit 0 ;;
       *) die "Unknown option: $1 (see --help)" ;;
     esac
@@ -204,6 +233,8 @@ If it lives in another folder, name it with --dir. If you moved the server, put 
   get docker-compose.yml
   get compose.https.yml
   get .env.example
+  (get update.sh) 2>/dev/null || rm -f update.sh.new # new in 0.3: an installation fixed to an older version has none
+  if [ "$updates" = on ] && [ ! -f update.sh.new ]; then die "Version $version cannot be updated from the panel yet"; fi
   if [ -f docker-compose.yml ] && [ "$(cat docker-compose.yml)" != "$(cat docker-compose.yml.new)" ]; then
     cp docker-compose.yml docker-compose.yml.old
     say "The previous docker-compose.yml is kept as docker-compose.yml.old"
@@ -212,6 +243,8 @@ If it lives in another folder, name it with --dir. If you moved the server, put 
   mv compose.https.yml.new compose.https.yml
   mv docker-compose.yml.new docker-compose.yml
   mv .env.example.new .env.example
+  [ ! -f update.sh.new ] || mv update.sh.new update.sh
+  [ -z "$updates" ] || auto_update $updates
 
   if [ -z "$start" ]; then
     say "The files are ready. Start with: cd $dir && docker compose up -d --remove-orphans"

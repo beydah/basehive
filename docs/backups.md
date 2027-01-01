@@ -4,7 +4,7 @@ Every project is backed up every night, before it is deleted, and whenever you a
 
 ## What is kept, and where
 
-The nightly run starts at `BASEHIVE_BACKUP_HOUR`:15 (03:15 UTC by default). For each project the last 7 nightly backups stay (`BASEHIVE_BACKUP_KEEP`), plus one per week for about four weeks before that. Backups made by hand or before a deletion stay as long as the project exists. When a deleted project leaves the trash for good (after 7 days, `BASEHIVE_TRASH_DAYS`), its backups on this server go with it; copies in a bucket stay.
+The nightly run starts 15 minutes past the hour set under **Server > Updates** (03:15 UTC by default, or 03:15 in your time zone if you set the server up in the browser). For each project the last 7 nightly backups stay (`BASEHIVE_BACKUP_KEEP`), plus one per week for about four weeks before that. Backups made by hand or before a deletion stay as long as the project exists, and of those made before an [update](updates.md) the last three. When a deleted project leaves the trash for good (after 7 days, `BASEHIVE_TRASH_DAYS`), its backups on this server go with it; copies in a bucket stay.
 
 Backups live in the Docker volume `basehive_data`:
 
@@ -67,7 +67,7 @@ The key of the bucket can delete copies. If you want protection against somebody
 2. Check the data in the new project. Scheduled jobs and webhooks are off there.
 3. If it is right, open the original project, **Project settings > General > Swap addresses**, and pick the restored one. Apps now reach the restored data at the old address; the damaged project keeps running at the address of the restored one.
 
-The sign-in and AI settings, the team, the agent keys and all project settings stay with the address. Messages in [queues](queues.md) come back as they were at the time of the backup: look at them before you swap, so that nothing is done twice. If only one of the two projects had its own access setting, both have it afterwards, so that nothing opens up by accident. API keys belong to the data: the live address accepts the keys that existed when the backup was made.
+The sign-in and AI settings, the team, the agent keys, [connected apps](connected-apps.md) and all project settings stay with the address. Messages in [queues](queues.md) come back as they were at the time of the backup: look at them before you swap, so that nothing is done twice. If only one of the two projects had its own access setting, both have it afterwards, so that nothing opens up by accident. API keys belong to the data: the live address accepts the keys that existed when the backup was made.
 
 The same through the API. The agent key must work in all projects and have the permissions `projects`, `backup`, `users` and `keys`:
 
@@ -126,11 +126,17 @@ docker run --rm -v basehive_pg:/pg -v basehive_data:/data -v "$PWD":/backup alpi
 docker compose up -d
 ```
 
+A one-click installation has no `.env`, but a third volume: add `-v basehive_secret:/secret` to both commands and `/secret` to the end of the first one. If your provider gave the project another name, `docker volume ls` shows how the three volumes are really called. Check that before you start, because Docker makes an empty volume for a name it does not know.
+
 Point the domain at the new server, and delete the archive when everything works: it holds all data unencrypted.
 
 ## What `BASEHIVE_SECRET` protects
 
-Everything below is derived from this one value. It is in `.env` and nowhere else.
+Everything below is derived from this one value. `install.sh` keeps it in `.env` and nowhere else; Coolify and Dokploy keep it with their environment variables. A [one-click installation](installation.md#one-click) has it in the volume `secret`; print it once and store it in a safe place:
+
+```sh
+docker compose exec basehive-db cat /run/basehive/secret
+```
 
 | Derived | If the secret changes |
 | --- | --- |
@@ -138,6 +144,7 @@ Everything below is derived from this one value. It is in `.env` and nowhere els
 | Signing keys of app sessions | access tokens stop working at once; apps get a new one with their refresh token |
 | Encryption of off-site copies | older copies need the old secret |
 | Encryption of stored credentials: key of the bucket, keys of AI providers, email password, client secrets of Google and GitHub | enter them again |
+| Encryption of the key for updates and the access tokens of connected apps | enter the key again; connect the apps again |
 | Encryption of webhook signing keys | delete the webhooks and add them again |
 | Encryption of the second sign-in step | use a recovery code, or [reset it](#lost-phone) |
 

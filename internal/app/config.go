@@ -25,6 +25,7 @@ type Config struct {
 	RootUser     string
 	RootPassword string
 	URL          string // address seen from outside, without a trailing /
+	AddressFixed bool   // BASEHIVE_URL is set: the address cannot be changed in the panel
 	DBHost       string
 	DBPort       string
 	DataDir      string
@@ -45,6 +46,7 @@ type Config struct {
 	AccessFirst  AccessRule // access that applies until settings are saved in the panel
 	AccessReset  bool
 	TZ           *time.Location
+	UpdateURL    string // list of releases; empty: nobody asks for new versions
 }
 
 func env(k, def string) string {
@@ -89,17 +91,31 @@ func LoadConfig() (*Config, error) {
 		BackupHour: envInt("BACKUP_HOUR", 3), BackupKeep: envInt("BACKUP_KEEP", 7), AccessReset: env("ACCESS_RESET", "") == "1", AccessFirst: firstAccess(env("ACCESS_DEFAULT", "")),
 		Database: "basehive_control", MaxProjects: envInt("MAX_PROJECTS", 10), IdleAfter: time.Duration(max(envInt("IDLE_MINUTES", 10), 1)) * time.Minute, TrashDays: max(envInt("TRASH_DAYS", 7), 1),
 		ImportHosts: list(env("IMPORT_HOSTS", ".supabase.co,.supabase.com")), AIHosts: list(env("AI_HOSTS", "")),
+		UpdateURL: env("UPDATE_URL", "https://api.github.com/repos/beydah/basehive/releases"),
+	}
+	if env("UPDATE_CHECK", "on") == "off" {
+		c.UpdateURL = ""
+	}
+	c.AddressFixed = env("URL", "") != ""
+	var e []string
+	if f := env("SECRET_FILE", ""); c.Secret == "" && f != "" { // compose.one-click.yml: the database container made it
+		b, err := os.ReadFile(f)
+		if err != nil {
+			e = append(e, "BASEHIVE_SECRET_FILE cannot be read: "+err.Error())
+		}
+		c.Secret = strings.TrimSpace(string(b))
 	}
 	c.Master = c.Secret
-	var e []string
 	if len(c.Secret) < 32 {
 		e = append(e, "BASEHIVE_SECRET must have at least 32 characters (openssl rand -hex 32)")
 	}
-	if len(c.RootUser) < 3 {
-		e = append(e, "BASEHIVE_ROOT_USER must have at least 3 characters")
-	}
-	if len(c.RootPassword) < 12 {
-		e = append(e, "BASEHIVE_ROOT_PASSWORD must have at least 12 characters")
+	if c.RootUser != "" || c.RootPassword != "" { // without both, the first administrator is created in the browser (setup.go)
+		if len(c.RootUser) < 3 {
+			e = append(e, "BASEHIVE_ROOT_USER must have at least 3 characters")
+		}
+		if len(c.RootPassword) < 12 {
+			e = append(e, "BASEHIVE_ROOT_PASSWORD must have at least 12 characters")
+		}
 	}
 	if u, err := url.Parse(c.URL); err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
 		e = append(e, "BASEHIVE_URL must be a valid address")

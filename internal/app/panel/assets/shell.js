@@ -93,7 +93,13 @@ export const SUBNAV = {
   ],
   api: [
     msg("API & connect"),
-    [msg("Connect"), ["app", msg("App")], ["agent", msg("Agents and MCP")], ["keys", msg("API keys"), "keys"]],
+    [
+      msg("Connect"),
+      ["app", msg("App")],
+      ["connected", msg("Connected apps"), "keys"],
+      ["agent", msg("Agents and MCP")],
+      ["keys", msg("API keys"), "keys"],
+    ],
     [msg("Docs"), ["tables", msg("Table API")], ["types", msg("TypeScript types")], ["guide", msg("Guide")]],
   ],
   settings: [
@@ -128,6 +134,7 @@ const SEARCH_WORDS = {
   "database/compare": msg("difference copy migrate"),
   "database/backups": msg("restore download dump"),
   "api/app": msg("url address supabase client"),
+  "api/connected": "vercel netlify coolify dokploy env",
   "api/agent": "claude cursor codex ai mcp",
   "api/keys": msg("token secret publishable"),
   "settings/signin": msg("login google github smtp password reset"),
@@ -135,7 +142,7 @@ const SEARCH_WORDS = {
   "settings/limits": "cors origin",
   "settings/access": msg("ip allow list"),
   "advisor/queries": msg("performance index"),
-  server: msg("off-site bucket s3 access version"),
+  server: msg("off-site bucket s3 access version update domain address time zone"),
   team: msg("members invite role"),
 };
 
@@ -299,7 +306,16 @@ async function inviteGate(token) {
   );
   p.focus();
 }
-onSessionEnd(() => {
+let asked; // an installation without an administrator asks for the set-up instead
+onSessionEnd(async () => {
+  if (!state.me && !asked) {
+    asked = await api("/setup").catch(() => ({}));
+    if (asked.needed)
+      return (await import("./setup.js")).setupGate(
+        { gate, submitForm, done: begin },
+        asked.address && !window.isSecureContext, // this computer itself counts as secure
+      );
+  }
   if (state.me) {
     toast(msg("You have been signed out. Please sign in again."), true);
     document.querySelectorAll("dialog").forEach((x) => x.dismiss?.(null));
@@ -538,7 +554,7 @@ function renderRail(p, section) {
     on = p ? `#/p/${p.ref}` : "#";
   markCurrent(
     rail,
-    `${p?.ref} ${p?.scopes}`,
+    `${p?.ref} ${p?.scopes} ${state.me.update}`,
     () =>
       rail.replaceChildren(
         h(
@@ -560,6 +576,9 @@ function renderRail(p, section) {
                     { href: on + (x[0] ? "/" + x[0] : ""), "data-name": x[0] },
                     icon(x[2], 17),
                     h("span", {}, x[1]),
+                    x[0] === "server" &&
+                      state.me.update &&
+                      h("i.news", { title: msg("Version {0} is available", state.me.update) }),
                   ),
           ),
         ),

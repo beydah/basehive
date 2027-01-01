@@ -4,6 +4,25 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+BaseHive updates itself when you want it to, starts without a terminal, and hands its keys to your apps. Still a beta without an independent security audit.
+
+### Added
+
+- **Updates in the panel:** news about new versions with their notes, installation with one click or by itself at night, always after a backup of all projects. Works with `install.sh`, Coolify, Dokploy, the Docker manager of Hostinger and every tool that has a webhook. BaseHive gets no access to Docker. [How it works](docs/updates.md).
+- **Your own hour and time zone** for backups and automatic updates, in the panel.
+- **Connected apps:** BaseHive writes its address and keys into the environment variables of an app on Vercel, Netlify, Coolify or Dokploy, builds it again, and keeps the values up to date. [Connected apps](docs/connected-apps.md).
+- **Installation without a terminal:** [`compose.one-click.yml`](compose.one-click.yml) needs no settings. The first visit asks for a code from the log, turns on HTTPS for your domain and creates your account. Ready-made files for [Coolify](docs/installation.md#coolify) and [Dokploy](docs/installation.md#dokploy).
+- The address of the server and its HTTPS domain can be changed in the panel, unless `BASEHIVE_URL` fixes them, as `install.sh` does.
+- `install.sh --auto-update` lets the panel update an installation on a plain server.
+
+### Changed
+
+- The server starts without `BASEHIVE_ROOT_USER` and `BASEHIVE_ROOT_PASSWORD`, if both are missing. Then there is no root account, and the first administrator is created in the browser. `docker-compose.yml` still asks for them.
+- BaseHive reads the list of its releases from GitHub once a day. `BASEHIVE_UPDATE_CHECK=off` turns that off.
+- The last three backups made before an update are kept in addition to the nightly ones.
+
 ## [0.2.0] - 2027-01-01
 
 Knowledge bases, a memory for agents and queues, with fewer dependencies than before. Still a beta without an independent security audit.

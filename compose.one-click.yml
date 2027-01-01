@@ -1,0 +1,53 @@
+# BaseHive without any settings: for one-click installers such as the Docker manager of Hostinger, and for a first look.
+# After the start, open http://<address of the server>:8000. The code it asks for is in the log of the basehive container.
+# For a server you maintain yourself, install.sh is the better way: https://github.com/beydah/basehive#readme
+name: basehive
+
+services:
+  basehive:
+    image: ghcr.io/beydah/basehive:latest
+    restart: unless-stopped
+    depends_on:
+      basehive-db:
+        condition: service_healthy
+    environment:
+      BASEHIVE_SECRET_FILE: /run/basehive/secret   # made by the database container on the first start
+      BASEHIVE_DB_HOST: basehive-db
+    ports:
+      - "8000:8000"   # set-up, and a way in if the domain does not work
+      - "80:8080"     # HTTPS for your domain, turned on during the set-up
+      - "443:8443"
+    volumes:
+      - data:/data
+      - secret:/run/basehive:ro
+    mem_limit: 640m
+    memswap_limit: 640m
+    pids_limit: 200
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: &log
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  basehive-db:
+    image: ghcr.io/beydah/basehive-db:latest
+    restart: unless-stopped
+    environment:
+      BASEHIVE_SECRET_FILE: /run/basehive/secret
+    volumes:
+      - pg:/var/lib/postgresql/data
+      - secret:/run/basehive
+    shm_size: 256m
+    mem_limit: 1920m
+    pids_limit: 300
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s
+    logging: *log
+
+volumes:
+  pg:
+  data:
+  secret:

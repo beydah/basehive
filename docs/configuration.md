@@ -1,17 +1,19 @@
 # Configuration
 
-Settings of the server are lines in `.env`, next to `docker-compose.yml`. After a change run `docker compose up -d`; it restarts what is affected. Everything that belongs to one project (sign-in, limits, access) is set in the panel.
+Settings of the server are lines in `.env`, next to `docker-compose.yml`. After a change run `docker compose up -d`; it restarts what is affected. Installed with one click, Coolify or Dokploy? Then only variables listed under `environment` of the service `basehive` reach the server: set the ones in the file where your tool keeps environment variables, add others to the file, and deploy again. Everything that belongs to one project (sign-in, limits, access) is set in the panel.
 
 A number that cannot be read is ignored and the default applies.
 
 ## Required
 
+[`compose.one-click.yml`](installation.md#one-click) needs none of these: it makes the secret itself and asks for the rest in the browser. `docker-compose.yml` does not start without them.
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `BASEHIVE_SECRET` | none | The master secret, at least 32 characters. Create it with `openssl rand -hex 32`. Both containers need the same value. See [what it protects](backups.md#what-basehive_secret-protects). |
 | `BASEHIVE_ROOT_USER` | `admin` in `.env.example` | User name of the root administrator, at least 3 characters. |
-| `BASEHIVE_ROOT_PASSWORD` | none | Password of the root administrator, at least 12 characters. |
-| `BASEHIVE_URL` | `http://localhost:8000` in `.env.example` | The address people and apps use, without a trailing slash. Links in emails and the callback addresses for Google and GitHub are built from it. |
+| `BASEHIVE_ROOT_PASSWORD` | none | Password of the root administrator, at least 12 characters. In a one-click installation there is no root account; the first administrator is created in the browser. |
+| `BASEHIVE_URL` | `http://localhost:8000` in `.env.example` | The address people and apps use, without a trailing slash. Links in emails and the callback addresses for Google and GitHub are built from it. In a one-click installation the address is set in the panel, under **Server > Address and access**. |
 
 ## Address and HTTPS
 
@@ -26,7 +28,8 @@ A number that cannot be read is ignored and the default applies.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `BASEHIVE_VERSION` | `latest` | Version of both images, for example `0.2.0`. |
+| `BASEHIVE_VERSION` | `latest` | Version of both images, for example `0.3.0`. A fixed version is not offered [updates](updates.md). |
+| `BASEHIVE_UPDATE_CHECK` | `on` | `off`: nobody looks for new versions. Otherwise BaseHive reads the list of releases on GitHub once a day. |
 | `BASEHIVE_APP_MEMORY` | `640m` | Memory limit of the app container. The Go runtime aims for `GOMEMLIMIT` (400 MiB); raise both together. |
 | `BASEHIVE_DB_MEMORY` | `1920m` | Memory limit of the database container. Postgres reserves 384 MB of it as a shared cache. |
 
@@ -48,6 +51,8 @@ A number that cannot be read is ignored and the default applies.
 | `BASEHIVE_TZ` | `UTC` | Time zone of the nightly backup and of new scheduled jobs, for example `Europe/Berlin`. |
 | `BASEHIVE_BACKUP_HOUR` | `3` | Hour of the nightly backup, 0 to 23. It starts 15 minutes past the hour. |
 | `BASEHIVE_BACKUP_KEEP` | `7` | Nightly backups to keep for each project, plus one per week for about four weeks before that. |
+
+Hour and time zone can also be set under **Server > Updates**. What is saved there counts from then on.
 
 Copies in an S3 bucket are set up in the panel: [backups.md](backups.md#copies-outside-the-server).
 
@@ -90,6 +95,12 @@ If your address changed and the panel refuses you, one of these helps:
 - Open an SSH tunnel: `ssh -L 8000:localhost:8000 user@server`, then http://localhost:8000. A request from the server itself always passes.
 - Add `BASEHIVE_ACCESS_RESET=1` to `.env`, run `docker compose up -d`, correct the settings in the panel, remove the line and run `docker compose up -d` again. Until then everybody can connect.
 
+### Lost password
+
+- **Of the root account:** change `BASEHIVE_ROOT_PASSWORD` in `.env` and run `docker compose up -d`.
+- **Of a team member:** another administrator opens the menu of this person on the page **Team** and chooses **Password reset link**.
+- **Of the only administrator of a one-click installation:** add `BASEHIVE_ROOT_USER` and `BASEHIVE_ROOT_PASSWORD` under `environment` of the service `basehive` and start it again. That gives you a root account. Use it to make a **Password reset link** for yourself on the page **Team**, then remove the two lines.
+
 ## Inside the container
 
 These have fixed values in `docker-compose.yml` and in the image. You only need them if you run the binary without Docker.
@@ -101,6 +112,7 @@ These have fixed values in `docker-compose.yml` and in the image. You only need 
 | `BASEHIVE_DATA_DIR` | `/data` | Folder for files and backups. |
 | `BASEHIVE_LISTEN` | `:8000` | Address the server listens on. The health check of the image expects port 8000. |
 | `BASEHIVE_HTTPS_DOMAIN` | empty | Domain for built-in HTTPS, set by `compose.https.yml`. The server then also listens on 8080 (for port 80) and 8443 (for port 443). |
+| `BASEHIVE_SECRET_FILE` | empty | File with the secret, if `BASEHIVE_SECRET` is not set. The database container writes it on the first start of a [one-click installation](installation.md#one-click). |
 | `BASEHIVE_ACME_URL` | Let's Encrypt | Address of another certificate authority that speaks ACME. |
 
 Variables for tests and development are in [development.md](development.md#environment-variables).

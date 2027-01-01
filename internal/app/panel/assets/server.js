@@ -31,6 +31,8 @@ import { state } from "./shell.js";
 import { createKeyDialog, keyTable } from "./connect.js";
 import { accessField, auditList } from "./settings.js";
 import { offsiteSection } from "./offsite.js";
+import { updatesSection } from "./updates.js";
+import { addressRow } from "./setup.js";
 
 // ---- team ----
 const ROLES = [
@@ -351,10 +353,11 @@ export async function agents(c) {
 
 // ---- server ----
 export async function server(c) {
-  const [status, settings, offsite] = await Promise.all([
+  const [status, settings, offsite, updates] = await Promise.all([
       api("/server"),
       api("/settings"),
       c.me.admin && offsiteSection(c),
+      updatesSection(c),
     ]),
     ratioBar = (used, total) =>
       h(
@@ -454,10 +457,11 @@ export async function server(c) {
     h(
       "section.stack.tight",
       {},
-      h("h2", {}, msg("Access")),
+      h("h2", {}, msg("Address and access")),
       h(
         "div.settings-card",
         {},
+        addressRow(settings),
         settingRow(
           msg("Panel and management API"),
           msg("Who can open this screen, the agents and MCP."),
@@ -478,6 +482,7 @@ export async function server(c) {
         ),
       ),
     ),
+    updates,
     offsite,
     h(
       "section.stack.tight",

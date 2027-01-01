@@ -26,6 +26,7 @@ import {
   flatten,
 } from "./core.js";
 import { state } from "./shell.js";
+import { connected } from "./connections.js";
 
 export const SCOPES = [
   ["read", msg("Read"), msg("structure, advisor, read-only SQL, logs")],
@@ -57,7 +58,7 @@ const KINDS = {
   ],
 };
 export async function connect(c) {
-  return ({ app, agent, keys, tables, types: typescript, guide }[c.path[0]] ?? app)(c);
+  return ({ app, connected, agent, keys, tables, types: typescript, guide }[c.path[0]] ?? app)(c);
 }
 
 const PRESETS = [

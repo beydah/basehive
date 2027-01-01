@@ -309,7 +309,7 @@ func (s *Server) cronRoutes(h func(pattern, scope string, fn adminFn)) {
 	}
 	check := func(x *in) error {
 		if x.Timezone == "" {
-			x.Timezone = s.cfg.TZ.String()
+			x.Timezone = s.hub.night.Load().Zone
 		}
 		if _, err := parseSchedule(x.Schedule, x.Timezone); err != nil {
 			return &httpError{400, "bad_schedule", err.Error()}
@@ -419,7 +419,7 @@ func (s *Server) cronRoutes(h func(pattern, scope string, fn adminFn)) {
 			return nil, err
 		}
 		if x.Timezone == "" {
-			x.Timezone = s.cfg.TZ.String()
+			x.Timezone = s.hub.night.Load().Zone
 		}
 		c, err := parseSchedule(x.Schedule, x.Timezone)
 		if err != nil {

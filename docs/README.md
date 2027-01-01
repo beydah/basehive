@@ -6,7 +6,8 @@ New here? Start with the [first app in ten minutes](quickstart.md).
 
 | Page | What you find there |
 | --- | --- |
-| [Installation](installation.md) | one script or one compose file, HTTPS, reverse proxy, upgrade, removal |
+| [Installation](installation.md) | one script, one click, Coolify, Dokploy, HTTPS, reverse proxy, upgrade, removal |
+| [Updates](updates.md) | news in the panel, one click, by itself at night, who installs it |
 | [Configuration](configuration.md) | every setting in `.env`, who may connect, locked out |
 | [Backups](backups.md) | nightly and off-site backups, restoring, moving to another server |
 | [Move from Supabase](import.md) | bring a project over with its users, tables and policies |
@@ -16,6 +17,7 @@ New here? Start with the [first app in ten minutes](quickstart.md).
 | Page | What you find there |
 | --- | --- |
 | [First app](quickstart.md) | a small app from the empty project to the signed-in user |
+| [Connected apps](connected-apps.md) | address and keys for apps on Vercel, Netlify, Coolify and Dokploy |
 | [Sign-in and email](sign-in.md) | passwords, links, Google and GitHub, your mail server |
 | [Documents and search](documents.md) | a knowledge base for an AI app: vectors, search by words and meaning |
 | [Memory for agents](memory.md) | what agents remember, whose it is, how to review it |

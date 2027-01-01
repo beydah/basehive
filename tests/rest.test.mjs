@@ -181,6 +181,25 @@ test("writing: errors and rollback", async () => {
   assert.equal((await s.from(a).select("id", { count: "exact", head: true }).eq("country", "XX")).count, 0);
 });
 
+test("counting needs no more rights than reading the same columns", async () => {
+  const t = `t_columns_${suffix}`,
+    k = await apiKey("publishable");
+  await sql(`create table ${t} (id int primary key, name text, salary int);
+    insert into ${t} values (1, 'a', 10), (2, 'b', 20); create policy p on ${t} for select to anon using (true);
+    revoke select on ${t} from anon; grant select (id, name) on ${t} to anon`);
+  cleanup.push(() => sql(`drop table ${t}`));
+  const c = client(k);
+  await waitForTable(s, t);
+  const ask = async (columns, head) => {
+    const r = await c.from(t).select(columns, { count: "exact", head });
+    return [r.status, r.count];
+  };
+  assert.deepEqual(await ask("id", false), [200, 2]);
+  assert.deepEqual(await ask("id", true), [200, 2]);
+  for (const head of [false, true])
+    assert.equal((await ask("salary", head))[0], 401, `a closed column stays closed, head: ${head}`);
+});
+
 test("function calls", async () => {
   assert.equal(ok(await s.rpc(`add_${suffix}`, { a: 2, b: 3 })), 5);
   assert.equal(ok(await s.rpc(`add_${suffix}`, { a: 2 })), 7);

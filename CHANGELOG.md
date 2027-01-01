@@ -4,6 +4,12 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+
+- Functions that everybody may call (`PUBLIC`) arrived closed after a move from Supabase and in a project opened from a backup. Row policies that call such a function then refused every read. If this happened to you, run `grant execute on function <name> to public`.
+- Counting rows without reading them (`select("id", { count: "exact", head: true })`) was refused when a role may read only some columns of the table.
+- A move from Supabase names what stays behind: triggers on the table of users, scheduled jobs, policies for files, Vault secrets, other schemas, and users with a second step at sign-in.
+
 ## [0.3.1] - 2027-01-01
 
 For servers that everybody on the internet can reach.

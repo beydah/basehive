@@ -248,6 +248,23 @@ test("a new project is opened from a backup and swapped onto the main address", 
     (
       await sql(ref, "select tgname from pg_trigger where tgrelid = 'notes'::regclass and not tgisinternal order by 1")
     )[0].rows.flat();
+  // a function that everybody may call and one with the usual rights: what anon and authenticated may do with them
+  await sql(
+    B,
+    "create function open_f() returns int language sql as 'select 1'; grant execute on function open_f() to public; create function usual_f() returns int language sql as 'select 1'",
+  );
+  const rights = async (ref) =>
+    (
+      await sql(
+        ref,
+        "select f, has_function_privilege('anon', f, 'execute'), has_function_privilege('authenticated', f, 'execute') from unnest(array['open_f()', 'usual_f()']) f",
+      )
+    )[0].rows;
+  const allowed = [
+    ["open_f()", "t", "t"],
+    ["usual_f()", "f", "t"],
+  ];
+  assert.deepEqual(await rights(B), allowed);
   const own = await triggers(B);
   assert.equal(own.length, 3, own.join());
   const y = await post(B, "/backups");
@@ -259,6 +276,9 @@ test("a new project is opened from a backup and swapped onto the main address", 
   const after = (await p(G, "/schema")).tables.find((x) => x.name === "notes");
   for (const k of ["columns", "pk", "policies", "rls"]) assert.deepEqual(after[k], before[k], k);
   assert.deepEqual(await triggers(G), own, "realtime, webhooks and vectors go on");
+  assert.deepEqual(await rights(G), allowed, "the rights on functions are the same");
+  await sql(G, "drop function usual_f(); create function usual_f() returns int language sql as 'select 1'");
+  assert.deepEqual(await rights(G), allowed, "and so are those of a function made afterwards");
   assert.deepEqual(
     (
       await sql(

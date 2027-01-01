@@ -625,16 +625,8 @@ func Parse(v url.Values, skip map[string]bool) (*Query, *APIError) {
 	return q, nil
 }
 
-// CountOnly avoids producing rows when only the total is wanted.
+// CountOnly avoids producing rows when only the total is wanted. The columns stay as they were asked for: without them the
+// query would read all columns, and a role may have a right to some of them only.
 func (q *Query) CountOnly() {
 	q.root.limit, q.root.offset, q.root.order = 0, 0, nil
-	keep := q.sel[:0]
-	for _, it := range q.sel {
-		if it.embed && it.inner { // !inner changes the total
-			keep = append(keep, it)
-		}
-	}
-	if q.sel = keep; len(keep) == 0 {
-		q.sel = nil
-	}
 }

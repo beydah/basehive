@@ -112,6 +112,9 @@ func (h *Hub) restoreInto(ctx context.Context, dir string, np *Project, j *job) 
 			return hideDSN(err)
 		}
 	}
+	if _, err := adm.Exec(ctx, closeFunctions); err != nil {
+		return hideDSN(err)
+	}
 	n, err := untar(filepath.Join(dir, "storage.tar.gz"), filepath.Join(c.DataDir, "storage"))
 	if err != nil {
 		return err
@@ -152,7 +155,15 @@ end $$`
 
 const dropDefaultACL = `alter default privileges in schema public revoke all on tables from anon, authenticated, service_role, basehive_reader;
 alter default privileges in schema public revoke all on sequences from anon, authenticated, service_role;
-alter default privileges in schema public revoke all on functions from anon, authenticated, service_role`
+alter default privileges in schema public revoke all on functions from anon, authenticated, service_role;
+` + openFunctions
+
+// Postgres lets everybody call a new function; BaseHive takes that away (db/project.sql). A dump mentions only what differs from
+// Postgres, so a function that is open to everybody would arrive closed unless the rule of Postgres holds while it is created.
+const (
+	openFunctions  = "alter default privileges grant execute on functions to public"
+	closeFunctions = "alter default privileges revoke execute on functions from public"
+)
 
 func skipOnRestore(l string) bool {
 	if strings.Contains(l, " SCHEMA - ") { // schemas of the project itself come along

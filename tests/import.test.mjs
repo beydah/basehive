@@ -27,6 +27,19 @@ test("a Supabase project is imported as a new project", { skip: !source }, async
     /Warning: visitors .*anon.*: people"/,
     "a table that visitors could write to",
   );
+  const warnings = r.job.log.map((x) => x.text).filter((x) => x.startsWith("Warning: "));
+  for (const [what, name] of [
+    ["triggers on the table of users", "on_auth_user_created"],
+    ["scheduled jobs", "nightly (0 3 * * *), job 2 (*/5 * * * *)"],
+    ["policies for files", "Own pictures"],
+    ["secrets in the Vault", "mail_key"],
+    ["other schemas", "reports"],
+    ["second step", "1 "],
+  ])
+    assert.ok(
+      warnings.some((x) => x.includes(what) && x.includes(name)),
+      `${what}: ${name} is not named in ${JSON.stringify(warnings)}`,
+    );
   const schema = await p("/schema"),
     g = schema.tables.find((x) => x.name === "tasks");
   assert.deepEqual(
@@ -35,7 +48,11 @@ test("a Supabase project is imported as a new project", { skip: !source }, async
   );
   assert.deepEqual(
     [schema.enums[0].values, schema.functions.map((x) => x.name), schema.tables.map((x) => x.name)],
-    [["open", "closed"], ["total"], ["open_tasks", "people", "tasks"]],
+    [
+      ["open", "closed"],
+      ["closed", "is_member", "new_person", "total"],
+      ["notes", "open_tasks", "people", "tasks"],
+    ],
   );
   const key = (await p("/keys", { method: "POST", body: { name: "t", kind: "publishable" } })).key;
   const c = createClient(`${BASE}/p/${ref}`, key, { auth: { persistSession: false } });
@@ -53,6 +70,9 @@ test("a Supabase project is imported as a new project", { skip: !source }, async
     500,
     "the row level security policy knows the moved user",
   );
+  assert.equal((await c.rpc("total")).data, 500, "a function that everybody could call");
+  assert.deepEqual((await c.from("notes").select("body")).data, [{ body: "for members" }], "a policy that calls one");
+  assert.equal((await c.rpc("closed")).error.code, "42501", "a closed function stays closed");
   const y = await c.from("tasks").insert({ person: data.user.id, title: "new" });
   assert.equal(y.status, 403, "there is no insert policy");
   const removed = (await p("/users?q=")).users.find((x) => x.id.startsWith("2222"));

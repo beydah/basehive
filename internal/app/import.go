@@ -107,7 +107,65 @@ func (h *Hub) importInto(ctx context.Context, dsn string, np *Project, j *job) e
 	if err := importRest(ctx, src, adm, sys, j); err != nil {
 		return err
 	}
-	return compareCounts(ctx, src, adm, j)
+	if err := compareCounts(ctx, src, adm, j); err != nil {
+		return err
+	}
+	leftBehind(ctx, src, j)
+	return nil
+}
+
+// leftBehind names what the source has and a move leaves there (docs/import.md), so that nobody finds out from an app that fails.
+func leftBehind(ctx context.Context, src *pgx.Conn, j *job) {
+	names := func(table, q string) (string, error) {
+		var there bool
+		if err := src.QueryRow(ctx, "select to_regclass($1) is not null", table).Scan(&there); err != nil || !there {
+			return "", hideDSN2(err)
+		}
+		rows, err := src.Query(ctx, q)
+		if err != nil {
+			return "", hideDSN(err)
+		}
+		l, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return "", hideDSN(err)
+		}
+		if len(l) > 40 {
+			l = append(l[:40], "…")
+		}
+		return strings.Join(l, ", "), nil
+	}
+	for _, x := range []struct {
+		table, query string
+		say          func(string)
+	}{
+		{"auth.users", "select tgname::text from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal order by 1", func(l string) {
+			j.say("Warning: triggers on the table of users were not moved. Let the code that creates a user do their work: %s", l)
+		}},
+		{"cron.job", "select coalesce(nullif(jobname, ''), 'job ' || jobid) || ' (' || schedule || ')' from cron.job order by jobid", func(l string) {
+			j.say("Warning: scheduled jobs were not moved. Add them under Database > Scheduled jobs: %s", l)
+		}},
+		{"storage.objects", "select polname::text from pg_policy where polrelid = 'storage.objects'::regclass order by 1", func(l string) {
+			j.say("Warning: policies for files were not moved. Write them again in this project: %s", l)
+		}},
+		{"vault.secrets", "select coalesce(nullif(name, ''), id::text) from vault.secrets order by 1", func(l string) {
+			j.say("Warning: secrets in the Vault were not moved, and functions that read them will fail: %s", l)
+		}},
+		{"pg_catalog.pg_class", `select nspname::text from pg_namespace n where nspname !~ '^pg_' and nspname <> all (array['public', 'information_schema', 'auth', 'storage', 'realtime', '_realtime', 'extensions', 'graphql', 'graphql_public',
+			'vault', 'cron', 'net', 'supabase_functions', 'supabase_migrations', '_analytics', '_supavisor', 'pgbouncer', 'pgsodium', 'pgsodium_masks', 'pgmq', 'pgmq_public', 'pgtle', 'repack', 'topology', 'tiger', 'tiger_data'])
+			and exists (select from pg_class c where relnamespace = n.oid and relkind in ('r', 'p', 'v', 'm')) order by 1`, func(l string) {
+			j.say("Warning: only the schema public was moved. There are tables in other schemas too: %s", l)
+		}},
+		{"auth.mfa_factors", "select count(distinct user_id)::text from auth.mfa_factors where status::text = 'verified' having count(*) > 0", func(l string) {
+			j.say("Warning: %s users sign in with a second step at the source. Here their password alone is enough", l)
+		}},
+	} {
+		l, err := names(x.table, x.query)
+		if err != nil { // the move itself is complete
+			j.say("Warning: %s could not be read at the source, so nobody knows whether something stayed behind there: %s", x.table, err.Error())
+		} else if l != "" {
+			x.say(l)
+		}
+	}
 }
 
 func copyUsers(ctx context.Context, src *pgx.Conn, sys *pgxpool.Pool) (int64, error) {
@@ -332,4 +390,5 @@ alter default privileges in schema public grant select, insert, update, delete o
 alter default privileges in schema public grant all on tables to service_role;
 alter default privileges in schema public grant usage, select on sequences to authenticated;
 alter default privileges in schema public grant all on sequences to service_role;
-alter default privileges in schema public grant execute on functions to authenticated, service_role`
+alter default privileges in schema public grant execute on functions to authenticated, service_role;
+` + closeFunctions

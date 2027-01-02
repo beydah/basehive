@@ -4,6 +4,8 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-02
+
 ### Fixed
 
 - After an update the page **Updates** could go on showing "The installer fetches and starts the version", although the new version was running: one error while the containers started again ended the waiting.
@@ -175,7 +177,8 @@ First public version. It is a beta and has had no independent security audit; se
 - **Access settings** for the panel and the app API: anywhere, allowed IP addresses, inside the server, Cloudflare tunnel.
 - **Installation** with one script or one compose file, with optional automatic HTTPS. Images for x86 and ARM.
 
-[Unreleased]: https://github.com/beydah/basehive/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/beydah/basehive/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/beydah/basehive/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/beydah/basehive/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/beydah/basehive/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/beydah/basehive/compare/v0.3.2...v0.4.0

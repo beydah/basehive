@@ -58,6 +58,9 @@ func newPlatform(provider, address, token string) (platform, error) {
 	if token == "" || len(token) > 4000 || strings.ContainsAny(token, "\r\n") {
 		return nil, bad("Enter the access token")
 	}
+	if name := platformNames[provider]; name != "" && ownKey(token) {
+		return nil, bad("This is a key of BaseHive. Here belongs the one you create in " + name)
+	}
 	c := platformClient{name: platformNames[provider], header: "Authorization", key: "Bearer " + token}
 	switch provider {
 	case "vercel":
@@ -80,6 +83,9 @@ func newPlatform(provider, address, token string) (platform, error) {
 	}
 	return nil, bad("This platform is not known: " + clipText(provider, 40))
 }
+
+// ownKey: a key of this kind must never be sent to somebody else.
+func ownKey(s string) bool { return strings.HasPrefix(strings.TrimSpace(s), "bh_") }
 
 func platformAddress(s string) (string, error) {
 	s = strings.TrimRight(strings.TrimSpace(s), "/")

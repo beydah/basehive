@@ -42,7 +42,13 @@ const routes = {
   "POST /netlify/api/v1/accounts/hive/env": (r) => (envs.netlify.push(...r.body), r.body),
   "POST /netlify/api/v1/sites/site-1/builds": () => ({ id: "b1" }),
   "GET /coolify/api/v1/applications": () => [{ uuid: "app-1", name: "web", fqdn: "https://web.example.com" }],
-  "GET /coolify/api/v1/services": () => [{ uuid: "svc-1", name: "n8n" }],
+  "GET /coolify/api/v1/services": () => [
+    { uuid: "svc-1", name: "n8n" },
+    { uuid: "svc-2", name: "another BaseHive" },
+    { uuid: "own-basehive", name: "this BaseHive" }, // COOLIFY_RESOURCE_UUID in compose.test.yml
+  ],
+  "GET /coolify/api/v1/services/svc-2/envs": () => [{ uuid: "env-root", key: "BASEHIVE_ROOT_USER" }],
+  "GET /coolify/api/v1/services/own-basehive/envs": () => [],
   "GET /coolify/api/v1/applications/app-1/envs": () => envs.coolify.map(({ uuid, key }) => ({ uuid, key })),
   "PATCH /coolify/api/v1/applications/app-1/envs/bulk": (r) => {
     for (const x of r.body.data) {
@@ -122,6 +128,7 @@ test("the apps of every platform are listed", async () => {
   ]);
   assert.deepEqual(await apps("netlify"), [{ id: "hive/site-1", name: "blog", note: "Hive" }]);
   assert.deepEqual(await apps("coolify", `${inner}/coolify/`), [
+    { id: "services/svc-2", name: "another BaseHive" },
     { id: "services/svc-1", name: "n8n" },
     { id: "applications/app-1", name: "web", note: "https://web.example.com" },
   ]);
@@ -138,6 +145,37 @@ test("the apps of every platform are listed", async () => {
     post("/connections/apps", { provider: "coolify", url: "ftp://x", token }),
     refused("bad_connection"),
   );
+});
+
+test("a key of BaseHive is not sent to a platform, and a BaseHive server is not an app", async () => {
+  const before = calls.length;
+  for (const key of ["bh_agent_x", " bh_secret_x "])
+    await assert.rejects(
+      post("/connections/apps", { provider: "dokploy", url: `${inner}/dokploy`, token: key }),
+      (e) => {
+        assert.equal(e.body.code, "bad_connection");
+        assert.match(e.body.message, /key of BaseHive.*Dokploy/);
+        return true;
+      },
+    );
+  assert.equal(calls.length, before, "nothing left this server");
+
+  for (const target of ["services/svc-2", "services/own-basehive"])
+    await assert.rejects(
+      post("/connections", {
+        provider: "coolify",
+        url: `${inner}/coolify`,
+        token,
+        target,
+        name: "x",
+        names,
+        deploy: true,
+      }),
+      refused("own_server"),
+    );
+  assert.ok(!calls.slice(before).some((x) => x.method !== "GET"), "nothing was written or built");
+  assert.equal((await list()).length, 0);
+  assert.ok(!(await keyNames()).includes("Coolify: x"));
 });
 
 test("Vercel: connect, new keys, disconnect", async () => {

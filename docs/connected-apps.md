@@ -9,7 +9,7 @@ BaseHive itself does not run on Vercel or Netlify: it needs a server with Docker
 Open the project, then **API & connect > Connected apps > Connect an app**. You need to be allowed to manage keys.
 
 1. Choose the platform and enter an access token, for Coolify and Dokploy also the address of their panel. Press **Show my apps**.
-2. Pick the app from the list.
+2. Pick the app from the list. BaseHive itself is not an app: its own service is left out of the list if it is known, and refused otherwise.
 3. Choose what the app is made with. This fills in the names of the variables; you can change them.
 4. Connect.
 

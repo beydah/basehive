@@ -77,6 +77,9 @@ func (u *updateSettings) check() error {
 	if u.token == "" {
 		return bad("Enter the key")
 	}
+	if ownKey(u.token) {
+		return bad("This is a key of BaseHive. Here belongs the one you create in " + installerNames[u.Kind])
+	}
 	return nil
 }
 

@@ -43,10 +43,10 @@ func (h *Hub) createAgentKey(ctx context.Context, p *principal, x *slot, in keyI
 	if len(in.Scopes) == 0 {
 		return nil, &httpError{400, "scopes_required", "Pick at least one permission for the agent key: " + strings.Join(allowed, ", ")}
 	}
+	if l := slices.DeleteFunc(slices.Clone(in.Scopes), func(s string) bool { return slices.Contains(allowed, s) }); len(l) > 0 {
+		return nil, &httpError{400, "unknown_scope", "An agent key cannot have these permissions: " + clipText(strings.Join(l, ", "), 200)}
+	}
 	for _, s := range in.Scopes {
-		if !slices.Contains(allowed, s) {
-			return nil, &httpError{400, "unknown_scope", "This key cannot have the permission: " + s}
-		}
 		if !p.can(s) {
 			return nil, &httpError{403, "missing_scope", "You cannot grant a permission you do not have: " + s}
 		}

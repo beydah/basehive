@@ -80,6 +80,24 @@ func (n connectionNames) check() error {
 	return nil
 }
 
+// ownService tells the service BaseHive itself runs in, as far as it is known: nobody means that one.
+func (h *Hub) ownService(ctx context.Context, provider string) func(app string) bool {
+	var ids []string
+	if provider == "coolify" {
+		ids = append(ids, suggestedInstaller()["target"])
+	}
+	if u, err := h.loadUpdates(ctx); err == nil && u.Kind == provider {
+		ids = append(ids, u.Target)
+	}
+	return func(app string) bool {
+		_, id, _ := strings.Cut(app, "/")
+		return id != "" && slices.Contains(ids, id)
+	}
+}
+
+// serverVars are names that only a BaseHive server has among its variables.
+var serverVars = []string{"BASEHIVE_ROOT_USER", "BASEHIVE_ROOT_PASSWORD", "BASEHIVE_ACCESS_RESET"}
+
 func (c *connection) vars() []envVar {
 	out := []envVar{}
 	for _, x := range c.Names.URL {
@@ -325,6 +343,8 @@ func (s *Server) connectionRoutes(h func(pattern, scope string, fn adminFn)) {
 		if err != nil {
 			return nil, platformFail(err)
 		}
+		own := s.hub.ownService(ctx, in.Provider)
+		l = slices.DeleteFunc(l, func(a platformApp) bool { return own(a.ID) })
 		slices.SortFunc(l, func(a, b platformApp) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 		return l, nil
 	})
@@ -360,6 +380,9 @@ func (s *Server) connectionRoutes(h func(pattern, scope string, fn adminFn)) {
 		have, err := x.names(ctx, c.Target)
 		if err != nil {
 			return nil, platformFail(err)
+		}
+		if s.hub.ownService(ctx, c.Provider)(c.Target) || slices.ContainsFunc(have, func(n string) bool { return slices.Contains(serverVars, n) }) {
+			return nil, &httpError{400, "own_server", "This is a BaseHive server and not an app. Pick the app that should use it"}
 		}
 		var exists bool
 		if err := s.hub.db.QueryRow(ctx, "select exists (select from connections where project_id = $1 and provider = $2 and target = $3)", c.Project, c.Provider, c.Target).Scan(&exists); err != nil {

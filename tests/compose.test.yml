@@ -13,6 +13,7 @@ services:
       BASEHIVE_OAUTH_TEST_URL: http://host.docker.internal:8095   # stands in for Google and GitHub
       BASEHIVE_UPDATE_URL: http://host.docker.internal:8096/releases     # stands in for the releases on GitHub
       BASEHIVE_PLATFORM_TEST_URL: http://host.docker.internal:8091       # stands in for Vercel, Netlify and Hostinger
+      COOLIFY_RESOURCE_UUID: own-basehive # as if Coolify had started it: this service is not offered as an app
       BASEHIVE_IDLE_MINUTES: "1"
       BASEHIVE_MAX_PROJECTS: "60"         # test files create projects at the same time
       BASEHIVE_PANEL_DIR: /panel          # try panel files without building: docker cp internal/app/panel <container>:/

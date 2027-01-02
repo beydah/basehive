@@ -39,11 +39,8 @@ export const SCOPES = [
   ["backup", msg("Backup"), msg("create and download")],
   ["settings", msg("Project settings"), msg("limits, pause, delete")],
 ];
-export const GLOBAL_SCOPES = [
-  ["projects", msg("Projects"), msg("create, copy and delete projects")],
-  ["members", msg("Team"), msg("manage team members")],
-  ["server", msg("Server"), msg("access, agent keys")],
-];
+// The team and the server stay with people: no agent key can have those permissions
+export const GLOBAL_SCOPES = [["projects", msg("Projects"), msg("create, copy and delete projects")]];
 const KINDS = {
   publishable: [msg("Publishable"), "info", msg("For the browser side of your app. Sees only what policies allow.")],
   secret: [
@@ -103,6 +100,12 @@ export async function createKeyDialog(c, initialKind = "publishable", serverWide
           ...state.projects.filter((x) => x.status !== "trashed").map((x) => [x.ref, x.name, x.ref]),
         ],
         "",
+        (ref) => {
+          // a key for one project cannot create others
+          const all = boxes.find((k) => k.v === "projects");
+          all.hidden = Boolean(ref);
+          if (ref) all.input.checked = false;
+        },
       );
   const agentFields = h(
       "div.stack",

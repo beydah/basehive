@@ -144,7 +144,9 @@ async function connectDialog(c) {
 
   const app = selectBox(
       apps.map((a) => [a.id, a.name, a.note]),
-      apps[0].id,
+      "",
+      undefined,
+      { empty: msg("Pick an app") },
     ),
     url = textInput({ class: "mono" }),
     publishable = textInput({ class: "mono" }),
@@ -193,6 +195,7 @@ async function connectDialog(c) {
         cls: "warn",
         primary: msg("Connect"),
         save: async () => {
+          if (!app.val) throw new Error(msg("Pick an app first."));
           try {
             await save(false);
           } catch (e) {

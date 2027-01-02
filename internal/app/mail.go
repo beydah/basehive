@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"html"
@@ -97,6 +98,24 @@ func (a loginAuth) Next(ask []byte, more bool) ([]byte, error) {
 	return []byte(a.password), nil
 }
 
+func certificateProblem(host string, err error, now time.Time) error {
+	var invalid x509.CertificateInvalidError
+	var name x509.HostnameError
+	var authority x509.UnknownAuthorityError
+	switch {
+	case errors.As(err, &invalid) && invalid.Reason == x509.Expired && invalid.Cert != nil:
+		if now.Before(invalid.Cert.NotBefore) {
+			return fmt.Errorf("the certificate of %s is not valid before %s", host, invalid.Cert.NotBefore.UTC().Format(time.DateOnly))
+		}
+		return fmt.Errorf("the certificate of %s ran out on %s", host, invalid.Cert.NotAfter.UTC().Format(time.DateOnly))
+	case errors.As(err, &name):
+		return fmt.Errorf("the certificate of %s was made for another name", host)
+	case errors.As(err, &authority):
+		return fmt.Errorf("the certificate of %s does not come from a known authority", host)
+	}
+	return fmt.Errorf("the certificate of %s is not valid", host)
+}
+
 // mailProblem says in plain words what an administrator can fix; anything else keeps the words of the email server.
 func mailProblem(c *signIn, err error) error {
 	var dns *net.DNSError
@@ -109,7 +128,7 @@ func mailProblem(c *signIn, err error) error {
 	case errors.As(err, &dns) && dns.IsNotFound:
 		return fmt.Errorf("there is no email server named %s", c.SMTP.Host)
 	case errors.As(err, &cert):
-		return fmt.Errorf("the certificate of %s is not valid", c.SMTP.Host)
+		return certificateProblem(c.SMTP.Host, cert, time.Now())
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return fmt.Errorf("%s does not accept connections on port %d", c.SMTP.Host, c.SMTP.Port)
 	case errors.As(err, &ne) && ne.Timeout():

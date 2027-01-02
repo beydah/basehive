@@ -4,6 +4,16 @@ All important changes are listed here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Changed
+
+- **Connect an app:** no app is picked beforehand any more. The service BaseHive itself runs in is left out of the list as far as it is known, and a BaseHive server is refused as an app, so its own variables cannot be overwritten by a careless click.
+- A key of BaseHive (`bh_...`) in a field for the key of a platform or an installer is recognised before anything is sent, and you read where the right one comes from.
+- If the certificate of your email server is the problem, you read which one: it ran out (with the day), is not valid yet, was made for another name, or does not come from a known authority.
+
+### Fixed
+
+- The dialog for an agent key for the whole server offered the permissions **Team** and **Server**, which no agent key can have, and **Projects** for a key that is limited to one project. Creating such a key always failed.
+
 ## [0.5.1] - 2027-01-02
 
 ### Fixed
